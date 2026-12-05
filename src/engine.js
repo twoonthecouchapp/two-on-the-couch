@@ -83,8 +83,12 @@
       const until = Date.now() + (dc.expires_in || 600) * 1000;
       while (Date.now() < until) {
         await sleep((dc.interval || 5) * 1000);
-        const r = await io.http("POST", "https://api.trakt.tv/oauth/device/token", {"Content-Type": "application/json", "User-Agent": UA},
-          {code: dc.device_code, client_id: CLIENT_ID});
+        let r;
+        try {
+          r = await io.http("POST", "https://api.trakt.tv/oauth/device/token", {"Content-Type": "application/json", "User-Agent": UA},
+            {code: dc.device_code, client_id: CLIENT_ID});
+        } catch (e) { continue; } // offline or blocked while the app sits in the background: keep waiting
+        if (!r) continue;
         if (r.status === 200 && r.data && r.data.access_token) { const t = {...r.data, obtained_at: Math.floor(Date.now() / 1000)}; await io.set("totc.token", t); return t; }
         if (r.status === 400 || r.status === 429) { onTick && onTick(); continue; } // not approved yet / polling too fast
         if (r.status === 404 || r.status === 409 || r.status === 410 || r.status === 418) throw new Error({404: tx("Invalid code"), 409: tx("Code already used"), 410: tx("Code expired"), 418: tx("Denied")}[r.status]);

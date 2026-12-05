@@ -366,6 +366,8 @@ const fmtWhen = ms => new Date(ms).toLocaleString(I18N.lang === "nl" ? "nl-NL" :
 const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}"${String(k) === String(cur) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 
 /* Trakt linking UI (used in settings and in the welcome flow) */
+const netMsg = e => /resolve host|No address associated|Failed to connect|timed? ?out|Network|ENOTFOUND|SocketException/i.test(String(e && e.message || e))
+  ? tx("Can't reach Trakt. Check your connection and try again.") : (e && e.message) || String(e);
 async function linkTrakt(box, done) {
   try {
     const dc = await E.deviceCode();
@@ -374,7 +376,10 @@ async function linkTrakt(box, done) {
     await E.pollDevice(dc);
     box.innerHTML = `<p class="small">${esc(tx("Linked!"))}</p>`;
     runSync(); done && done();
-  } catch (e) { box.innerHTML = `<p class="small">${esc(tx("Linking failed: {why}", {why: e.message}))}</p>`; }
+  } catch (e) {
+    box.innerHTML = `<p class="small">${esc(tx("Linking failed: {why}", {why: netMsg(e)}))}</p>`;
+    const lb = document.getElementById("trLink"); if (lb) lb.hidden = false; // allow another try
+  }
 }
 function couchHtml(hh) {
   if (!firebaseConfig()) return `<p class="small muted">${esc(tx("Sharing isn't set up in this build, so scores stay on this phone."))}</p>`;
