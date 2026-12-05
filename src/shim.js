@@ -216,7 +216,7 @@ function watchCouch() {
   if (couchReady) return couchReady;
   couchReady = getDb().then(db => {
     if (db.kind !== "shared") { ls.set("totc.sep", false); return; }
-    db.doc("meta/couch").onSnapshot(s => { const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); if (v) publishSeen(); } }, () => {});
+    db.doc("meta/couch").onSnapshot(s => { const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); v ? publishSeen() : unpublishSeen(); } }, () => {});
     db.doc("meta/seen_" + partnerSeat()).onSnapshot(s => { ls.set("totc.pseen", s.exists ? s.data() : null); }, () => {});
   });
   return couchReady;
@@ -234,6 +234,11 @@ async function publishSeen() {
     const db = await getDb(); await db.doc("meta/seen_" + hh.seat).set({slug, at: Date.now(), w});
     ls.set("totc.seenAt", Date.now());
   } catch (e) { console.warn("seen", e); }
+}
+/* separate accounts switched off (or leaving the couch): remove this phone's list from the couch */
+async function unpublishSeen() {
+  try { const hh = ls.get("totc.hh"); if (!hh) return; const db = await getDb(); if (db.kind === "shared") await db.doc("meta/seen_" + hh.seat).delete(); ls.set("totc.seenAt", 0); }
+  catch (e) { console.warn("seen", e); }
 }
 function epsLeftLocal(e, far) {
   const sc = (e && e.sc) || {}, la = (e && e.la) || [0, 0], [S, E2] = far;
@@ -490,12 +495,12 @@ function bindCouch(root, after) {
   const msg = t => { const m = root.querySelector("#hhMsg"); if (m) m.textContent = t; };
   on("hhNew", async () => { msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); } });
   on("hhJoin", async () => { msg(tx("Joining…")); try { await joinHousehold(root.querySelector("#hhCode").value); after(); } catch (e) { msg(e.message); } });
-  on("hhLeave", async () => { await leaveHousehold(); location.reload(); });
+  on("hhLeave", async () => { await unpublishSeen(); ls.set("totc.sep", false); ls.set("totc.pseen", null); await leaveHousehold(); location.reload(); });
   const sep = root.querySelector("#hhSep");
   if (sep) sep.onchange = async () => {
     const v = sep.checked; ls.set("totc.sep", v);
     const info = root.querySelector("#hhSepInfo"); if (info) info.textContent = sepInfo();
-    try { const db = await getDb(); await db.doc("meta/couch").merge({sep: v}); if (v) { await publishSeen(); runSync(); } }
+    try { const db = await getDb(); await db.doc("meta/couch").merge({sep: v}); if (v) { await publishSeen(); runSync(); } else await unpublishSeen(); }
     catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); }
   };
   on("hhShare", async () => { const hh = ls.get("totc.hh"); const text = tx("Join me on Two on the Couch with code {code}", {code: fmtCode(hh.code)});

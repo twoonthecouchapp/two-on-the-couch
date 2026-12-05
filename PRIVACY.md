@@ -15,6 +15,7 @@ If you start or join a couch, the app signs in to Firebase (Google) **anonymousl
 - checked-off episodes waiting to be sent to Trakt (removed after 3 weeks)
 - watchlist changes, hidden shows, paused shows, Pick together swipes (removed after 30 days)
 - a random invite code
+- only if you switch on **"We each have our own Trakt account"**: for each phone, its Trakt username and the shows that account has watched (show ID, furthest episode and the date of the last one). This lets check-offs reach both accounts and keeps recommendations from suggesting what one of you has already seen. Switching it off or leaving the couch removes your phone's list.
 
 Names are **not** stored on the server; they stay on each phone. Leaving the couch in the settings removes your phone from it.
 

@@ -14,7 +14,7 @@ Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) a
 
 ## How it works
 
-- **Trakt** is the source of truth: watch history, check-offs and the watchlist all live in your own Trakt account. Use the Trakt account you watch with together.
+- **Trakt** is the source of truth: watch history, check-offs and the watchlist all live in your own Trakt account. Share one Trakt account, or each link your own: switch on *We each have our own Trakt account* under Your couch and check-offs go to both accounts, while recommendations skip what either of you has seen.
 - **TMDB** adds streaming services for your country, runtimes, keywords, trailers and artwork.
 - **Recommendations** are computed on the phone: related shows from Trakt, overlap in themes and creators, genre preference and quality, tuned per person on your own scores.
 - **Your couch** (optional): two phones share scores, check-offs and swipes through a "couch" in Firebase. You sign in anonymously; your partner joins with an 8-character code. No account, no email, no names on the server. See [PRIVACY.md](PRIVACY.md).
