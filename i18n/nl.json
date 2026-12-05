@@ -392,5 +392,6 @@
   "{show} paused: no longer in Keep watching": "{show} gepauzeerd: staat niet meer in Verder kijken",
   "{show} up to {ep} checked off ({n} episodes)": "{show} t/m {ep} afgevinkt ({n} afleveringen)",
   "{show} {ep} checked off": "{show} {ep} afgevinkt",
-  "Can't reach Trakt. Check your connection and try again.": "Trakt is niet bereikbaar. Controleer je verbinding en probeer het opnieuw."
+  "Can't reach Trakt. Check your connection and try again.": "Trakt is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
+  "Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.": "Two on the Couch gebruikt Trakt, maar wordt niet onderschreven of gecertificeerd door Trakt. Dit product gebruikt de TMDB API, maar wordt niet onderschreven of gecertificeerd door TMDB."
 }

@@ -811,7 +811,7 @@ const startTab=(location.hash||"").slice(1);
 
 fetch("shows.json").then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
   unpack(d);HP=new Set(d.hp||[]);
-  $("#foot").innerHTML=esc(gen?tx("Data from Trakt, fetched {date}. Streaming services, runtimes and themes from TMDB. {w} watched shows, {c} candidates.",{date:dateNL(gen),w:W.length,c:C.length}):"")+'<span class="attrib">'+tx("This product uses the TMDB API but is not endorsed or certified by TMDB. Show data from Trakt.")+'</span>';
+  $("#foot").innerHTML=esc(gen?tx("Data from Trakt, fetched {date}. Streaming services, runtimes and themes from TMDB. {w} watched shows, {c} candidates.",{date:dateNL(gen),w:W.length,c:C.length}):"")+'<span class="attrib">'+tx("Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.")+'</span>';
   renderAll();
 }).catch(()=>{$("#rateList").innerHTML='<div class="note">'+tx("Couldn't load the list of shows. Restart the app.")+'</div>';});
 initDb();
