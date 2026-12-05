@@ -53,6 +53,6 @@ Project layout:
 
 Show data from [Trakt](https://trakt.tv). Streaming services, runtimes and artwork from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB. Fonts: Bricolage Grotesque and Figtree (SIL Open Font License).
 
-If the app saves you a few evenings of scrolling, you can [buy us a coffee](https://ko-fi.com/) ♥.
+If the app saves you a few evenings of scrolling, you can [buy us a coffee](https://ko-fi.com/twoonthecouch) ♥.
 
 MIT licensed.
