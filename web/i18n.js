@@ -1,0 +1,57 @@
+/* Two on the Couch: language and region.
+   English is the source language; other languages are dictionaries keyed by the English text (i18n/<lang>.json).
+   tx("Hello {name}", {name}) translates and fills in values. Static HTML is translated once at startup. */
+(function (root) {
+  "use strict";
+  const DICTS = root.TOTC_DICTS || {}; // filled in by the build: {nl: {...}}
+  const ls = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const nav = (navigator.language || "en-US");
+  const lang = ls("totc.lang") || (DICTS[nav.slice(0, 2)] ? nav.slice(0, 2) : "en");
+  const dict = DICTS[lang] || {};
+  const guessCountry = () => { const m = /-([A-Z]{2})$/i.exec(nav); return m ? m[1].toUpperCase() : (lang === "nl" ? "NL" : "US"); };
+  const country = ls("totc.country") || guessCountry();
+  function tx(s, v) {
+    let r = (lang !== "en" && dict[s]) || s;
+    if (v) r = r.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+    return r;
+  }
+  const MONTHS = {en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+                  nl: ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]};
+  const DAYS = {en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], nl: ["zo", "ma", "di", "wo", "do", "vr", "za"]};
+  const FUN = {
+    en: ["Digging the remote out from under the couch…", "Paying the electricity bill for the binge…", "Convincing {b} it really is just one more episode…",
+      "Popcorn in the microwave…", "Settling the blanket dispute…", "Telling Netflix we're still watching…", "Waking {a} up after the intro…",
+      "Filtering out spoilers from coworkers…", "Warming up the TV…", "Putting the chips in a bowl (not straight from the bag!)…", "Subtitles on. No, off. No, on…",
+      "Skipping ‘Previously on…’…", "Turning the volume up just a bit too loud…", "Fluffing the cushions…", "Figuring out who picked last time…",
+      "Making tea. Or wine…", "Dimming the lights…", "Letting {a} and {b} choose. This may take a while…", "One last bathroom break before the episode…"],
+    nl: ["De afstandsbediening onder de bank vandaan vissen…", "Energierekening betalen voor de binge…", "{b} overtuigen dat het écht nog maar één aflevering is…",
+      "Popcorn in de magnetron…", "Ruzie over de dekens beslechten…", "Netflix laten weten dat we nog kijken…", "{a} wakker maken na de intro…",
+      "Spoilers van collega's wegfilteren…", "De tv aanslingeren…", "Chips in een bakje doen (niet uit de zak!)…", "Ondertiteling aan. Nee, uit. Nee, toch aan…",
+      "‘Vorige keer op…’ overslaan…", "Het volume nét te hard zetten…", "Kussens in de juiste stand leggen…", "Uitzoeken wie de vorige keer koos…",
+      "Thee zetten. Of toch wijn…", "De lampjes dimmen…", "{a} en {b} laten kiezen. Dit kan even duren…", "Nog één keer naar de wc vóór de aflevering…"]};
+  /* countries for streaming availability (TMDB / JustWatch regions) */
+  const COUNTRIES = ["US", "GB", "CA", "AU", "NZ", "IE", "NL", "BE", "DE", "AT", "CH", "FR", "ES", "IT", "PT", "SE", "NO", "DK", "FI", "PL", "BR", "MX", "AR", "IN", "ZA", "JP", "KR", "SG"];
+  const regionName = cc => { try { return new Intl.DisplayNames([lang], {type: "region"}).of(cc); } catch (e) { return cc; } };
+  const SHORT = {US: {en: "US", nl: "VS"}, GB: {en: "UK", nl: "VK"}};
+  root.tx = tx;
+  root.I18N = {
+    lang, country, tmdbLang: lang === "en" ? "en-US" : lang + "-" + (country || "NL"),
+    langs: [["en", "English"], ["nl", "Nederlands"]].filter(([k]) => k === "en" || DICTS[k]),
+    months: MONTHS[lang] || MONTHS.en, days: DAYS[lang] || DAYS.en, fun: FUN[lang] || FUN.en,
+    countries: COUNTRIES, regionName, countryName: () => regionName(country),
+    abroad: () => { const o = {}; for (const cc of ["US", "GB"]) if (cc !== country) o[cc] = (SHORT[cc][lang] || SHORT[cc].en); return o; },
+    num1: n => (Math.round(n * 10) / 10).toFixed(1).replace(".", lang === "en" ? "." : ","),
+    date: (d, mon, y) => lang === "en" ? mon + " " + d + (y ? ", " + y : "") : d + " " + mon + (y ? " " + y : ""),
+    minYear: () => +(ls("totc.minYear") || 0),
+    /* translate the static HTML once */
+    translateStatic(rootEl) {
+      if (lang === "en") return;
+      const walk = document.createTreeWalker(rootEl || document.body, NodeFilter.SHOW_TEXT);
+      const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
+      for (const n of nodes) { const t = n.nodeValue.trim(); if (t && dict[t]) n.nodeValue = n.nodeValue.replace(t, dict[t]); }
+      for (const el of (rootEl || document.body).querySelectorAll("[placeholder],[aria-label],[title]"))
+        for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && dict[v]) el.setAttribute(a, dict[v]); }
+    },
+  };
+  document.documentElement.lang = lang;
+})(window);

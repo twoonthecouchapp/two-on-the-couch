@@ -1,0 +1,166 @@
+<div class="wrap">
+  <header class="top">
+    <h1>Two on the <span>Couch</span></h1>
+    <div class="prog" aria-label="Rating progress">
+      <span class="pp"><i class="dot a"></i><b id="nameA">Partner 1</b> <span class="num" id="statA">–</span></span>
+      <span class="pp"><i class="dot b"></i><b id="nameB">Partner 2</b> <span class="num" id="statB">–</span></span>
+    </div>
+    <button class="iconbtn" id="gear" type="button" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </header>
+  <div class="busybar" id="busyBar" hidden role="status" aria-live="polite">
+    <svg class="orbit" viewBox="0 0 40 40" aria-hidden="true"><g><circle cx="13" cy="20" r="5" fill="var(--a)"/><circle cx="27" cy="20" r="5" fill="var(--b)"/></g></svg>
+    <div class="bb-txt"><strong id="busyFun"></strong><span class="small muted" id="busyStage"></span><span class="bb-bar"><i id="busyPct"></i></span></div>
+  </div>
+
+  <div class="settings" id="settings" hidden>
+    <h2>Settings</h2>
+    <div class="appset" id="namesSet"><h3>Names</h3>
+      <form id="namesForm" style="display:grid;gap:10px">
+        <div class="row">
+          <label for="inA">Partner 1<input type="text" id="inA" maxlength="20" autocomplete="off"></label>
+          <label for="inB">Partner 2<input type="text" id="inB" maxlength="20" autocomplete="off"></label>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center"><button class="btn" type="submit">Save names</button><span class="small muted" id="saveState"></span></div>
+      </form>
+    </div>
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="t-tonight" aria-controls="tonight" aria-selected="true" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Tonight</span></button>
+    <button role="tab" id="t-rate" aria-controls="rate" aria-selected="false" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M14.5 14.6c.6-.3 1.3-.4 2-.4 2.2 0 3.9 1.5 4.3 4.3"/></svg><span>Us</span></button>
+    <button role="tab" id="t-recs" aria-controls="recs" aria-selected="false" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v17l-7-4-7 4z"/></svg><span>For you</span></button>
+    <button role="tab" id="t-find" aria-controls="find" aria-selected="false" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Discover</span></button>
+  </nav>
+
+  <section role="tabpanel" id="tonight" aria-labelledby="t-tonight">
+    <div class="empty-card emptystate" id="emptyState" hidden></div>
+    <div class="whobar">
+      <div class="seg" id="tWho" role="group" aria-label="Who's watching">
+        <button type="button" data-p="s" aria-pressed="true"><i class="dot a"></i><i class="dot b" style="margin-left:-8px"></i>Together</button>
+        <button type="button" data-p="a" aria-pressed="false" id="twA">Partner 1</button>
+        <button type="button" data-p="b" aria-pressed="false" id="twB">Partner 2</button>
+      </div>
+      <button class="filterbtn" id="fBtn" type="button" aria-expanded="false" aria-controls="filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span id="fCount">Filters</span><i class="fdot" aria-hidden="true"></i></button>
+    </div>
+    <div class="fsum" id="fSum"></div>
+    <div class="filters" id="filters" hidden>
+      <div class="frow"><span class="lab">Episode length</span><div class="chipsel" id="tTime" role="group" aria-label="Length of an episode">
+        <button type="button" data-t="30" aria-pressed="false">Short (± 30 min)</button>
+        <button type="button" data-t="60" aria-pressed="false">Up to an hour</button>
+        <button type="button" data-t="0" aria-pressed="true">Doesn't matter</button></div></div>
+      <div class="frow"><span class="lab">In the mood for</span><div class="chipsel" id="tMood" role="group" aria-label="What are you in the mood for"></div></div>
+      <div class="frow"><span class="lab">Which services do you have?</span><div class="chipsel" id="svcChips" role="group" aria-label="Your streaming services"></div><span class="small muted" id="svcHint"></span></div>
+      <label class="toggle"><input type="checkbox" id="tAll"> Also show series that aren't on our services</label>
+    </div>
+
+    <div class="sechead"><h2>Keep watching</h2><span class="small muted" id="contCount"></span></div>
+    <div id="contWrap"><div class="rail" id="contList"></div><p class="soon" id="soon"></p><button class="linkbtn" type="button" id="pausedBtn" hidden></button><div class="rail" id="pausedList" hidden></div></div>
+
+    <div class="sechead"><h2>Our pick for tonight</h2></div>
+    <button class="swcta" type="button" id="swBtn"><span class="swic"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.5s-7.5-4.4-7.5-10A4.5 4.5 0 0 1 12 7.6a4.5 4.5 0 0 1 7.5 2.9c0 5.6-7.5 10-7.5 10z"/></svg></span><span class="swt"><b id="swLab">Pick together</b><small id="swSub">Both say yes and it's a match</small></span><span class="chev" aria-hidden="true">&#8250;</span></button>
+    <div id="swMatches"></div>
+    <div id="heroWrap"></div>
+    <div class="sechead" id="altHead"><h2 style="font-size:1.0625rem">Or maybe</h2><button class="btn ghost" id="tMore" type="button">Other picks</button></div>
+    <div class="alts" id="alts"></div>
+
+    <div class="sechead" id="soonHead" hidden><h2>Coming up</h2><span class="small muted" id="soonCount"></span></div>
+    <div class="soonlist" id="soonList"></div>
+  </section>
+
+  <section role="tabpanel" id="rate" aria-labelledby="t-rate" hidden>
+    <div class="qcta" id="qcta"><div class="txt"><h3 id="qctaTitle">Quick rating</h3><span class="small muted" id="qctaSub"></span></div><button class="btn primary" id="quickBtn" type="button">Start</button></div>
+    <div class="rhead">
+      <div class="seg" role="group" aria-label="Filter" id="rFilter" style="flex:0 1 auto">
+        <button type="button" data-f="todo" aria-pressed="true">To do</button>
+        <button type="button" data-f="all" aria-pressed="false">All</button>
+        <button type="button" data-f="diff" aria-pressed="false">Differ</button>
+      </div>
+      <input class="search" id="q" type="search" placeholder="Search a show" aria-label="Search a show">
+    </div>
+    <div class="small muted" id="rateCount"></div>
+    <div class="list" id="rateList"><div class="note">Loading shows…</div></div>
+    <button class="btn more" id="rateMore" type="button" hidden>Show more</button>
+
+    <div class="sechead taste-head"><h2>Your taste</h2></div>
+    <details class="panel fold" id="statPanel" open hidden><summary><h2>Watch time</h2></summary><div class="kpis" id="statKpis"></div>
+      <div class="mchart" id="mChart" role="group" aria-label="Hours watched per month, last 12 months"></div><div class="mlabels" id="mLabels" aria-hidden="true"></div>
+      <p class="small" id="mNote" aria-live="polite"></p>
+      <div class="cards2"><div><h3 class="h3s">Most watched this year</h3><ul class="mini" id="topYear"></ul></div><div><h3 class="h3s">Genres by watch time this year</h3><ul class="mini" id="genTime"></ul></div></div>
+      <p class="small muted">Estimate: episodes × usual runtime. Rewatches count.</p></details>
+    <details class="panel fold" open><summary><h2>How well do you match?</h2></summary><div class="kpis" id="kpis"></div><p class="empty" id="kpiNote"></p></details>
+    <details class="panel fold"><summary><h2>Both fans</h2></summary><ul class="mini" id="bothFan"></ul></details>
+    <details class="panel fold"><summary><h2>Agree to disagree</h2></summary><ul class="mini" id="disagree"></ul></details>
+    <details class="panel fold"><summary><h2>Score per genre</h2></summary><div class="gen" id="genres"></div></details>
+    <details class="panel fold"><summary><h2>How good are the predictions?</h2></summary><div class="acc" id="acc"></div></details>
+  </section>
+
+  <section role="tabpanel" id="recs" aria-labelledby="t-recs" hidden>
+    <div class="seg" id="rWho" role="group" aria-label="Recommendations for">
+      <button type="button" data-p="s" aria-pressed="true">Together</button>
+      <button type="button" data-p="a" aria-pressed="false" id="fwA">Partner 1</button>
+      <button type="button" data-p="b" aria-pressed="false" id="fwB">Partner 2</button>
+    </div>
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><label class="toggle"><input type="checkbox" id="recMine" checked> Only on our services</label><span class="small muted" id="recNote"></span></div>
+    <div class="rlist" id="recList"></div>
+    <button class="btn more" id="recMore" type="button" hidden>Show more</button>
+  </section>
+
+  <section role="tabpanel" id="find" aria-labelledby="t-find" hidden>
+    <form id="findForm" class="findbar" role="search">
+      <input class="search" id="findQ" type="search" placeholder="Search by title" aria-label="Search a show" autocomplete="off" enterkeyhint="search">
+      <button class="btn primary" type="submit">Search</button>
+    </form>
+    <div class="seg" id="findMode" role="group" aria-label="What to show" style="margin-top:10px">
+      <button type="button" data-fm="pop" aria-pressed="true">Trending</button>
+      <button type="button" data-fm="wl" aria-pressed="false">Watchlist</button>
+    </div>
+    <div class="small muted" id="findNote"></div>
+    <div class="rlist" id="findList"></div>
+  </section>
+
+
+  <footer id="foot"></footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<div class="sheet" id="epSheet" hidden role="dialog" aria-modal="true" aria-labelledby="epTitle">
+  <div class="sheet-card">
+    <div class="sheet-head"><h3 id="epTitle">Episodes</h3><button class="btn ghost" type="button" id="epClose">Close</button></div>
+    <div class="eprecap" id="epRecap" hidden></div>
+    <p class="small muted" id="epHelp">Tap the last episode you watched. Everything before it is checked off too and sent to Trakt.</p>
+    <div class="seg epseasons" id="epSeasons" role="group" aria-label="Season"></div>
+    <div class="eplist" id="epList"><p class="small muted">Loading…</p></div>
+  </div>
+</div>
+
+<div class="sheet" id="actSheet" hidden role="dialog" aria-modal="true" aria-labelledby="actTitle"><div class="sheet-card act">
+  <div class="sheet-head"><h3 id="actTitle">More</h3><button class="btn ghost" type="button" id="actClose">Close</button></div>
+  <div class="actlist" id="actList"></div></div></div>
+
+<div class="sheet" id="finSheet" hidden role="dialog" aria-modal="true" aria-labelledby="finTitle"><div class="sheet-card fin">
+  <div class="sheet-head"><h3 id="finTitle">Season done!</h3><button class="btn ghost" type="button" id="finClose">Later</button></div>
+  <p class="small muted" id="finText"></p><div id="finPicks"></div></div></div>
+
+<div class="qr sw" id="sw" hidden role="dialog" aria-modal="true" aria-labelledby="swTitle">
+  <div class="qhead">
+    <div class="seg" id="swMe" role="group" aria-label="Who's picking"><button type="button" data-swp="a" aria-pressed="true" id="swA">Partner 1</button><button type="button" data-swp="b" aria-pressed="false" id="swB">Partner 2</button></div>
+    <span class="small muted num" id="swProg"></span>
+    <button class="btn" type="button" id="swClose">Close</button>
+  </div>
+  <div class="qmain" id="swMain"></div>
+  <div class="swbtns" id="swBtns"></div>
+</div>
+
+<div class="qr" id="qr" hidden role="dialog" aria-modal="true" aria-labelledby="qTitle">
+  <div class="qhead">
+    <div class="seg" id="qMe" role="group" aria-label="Who's rating">
+      <button type="button" data-p="a" aria-pressed="true" id="qmA">Partner 1</button>
+      <button type="button" data-p="b" aria-pressed="false" id="qmB">Partner 2</button>
+    </div>
+    <span class="small muted num" id="qProg"></span>
+    <button class="btn" type="button" id="qClose">Close</button>
+  </div>
+  <div class="qmain" id="qMain"></div>
+  <div class="qbtns" id="qBtns"></div>
+</div>

@@ -1,0 +1,21 @@
+{
+  "name": "two-on-the-couch",
+  "version": "1.0.0",
+  "description": "Pick what to watch together. A Trakt-powered show picker for couples.",
+  "scripts": {
+    "build": "python3 build_app.py"
+  },
+  "keywords": [],
+  "author": "Two on the Couch",
+  "license": "MIT",
+  "dependencies": {
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/background-runner": "^3.0.0",
+    "@capacitor/cli": "^8.5.3",
+    "@capacitor/core": "^8.5.3",
+    "@capacitor/local-notifications": "^8.3.1",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.1.0"
+  }
+}

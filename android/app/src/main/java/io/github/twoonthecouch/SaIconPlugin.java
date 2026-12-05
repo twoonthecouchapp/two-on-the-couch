@@ -1,0 +1,46 @@
+package io.github.twoonthecouch;
+
+import android.content.ComponentName;
+import android.content.pm.PackageManager;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+/* Choose which app icon is on the home screen: exactly one alias is enabled. */
+@CapacitorPlugin(name = "SaIcon")
+public class SaIconPlugin extends Plugin {
+    private static final String[][] ICONS = {
+        {"standaard", ".MainActivity"}, {"licht", ".IconLicht"}, {"zwart", ".IconZwart"}, {"goud", ".IconGoud"}, {"oranje", ".IconOranje"}};
+
+    private ComponentName comp(String cls) { return new ComponentName(getContext().getPackageName(), getContext().getPackageName() + cls); }
+
+    private boolean on(PackageManager pm, String cls, boolean dflt) {
+        int st = pm.getComponentEnabledSetting(comp(cls));
+        if (st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) return dflt;
+        return st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+    }
+
+    @PluginMethod
+    public void get(PluginCall call) {
+        PackageManager pm = getContext().getPackageManager();
+        String cur = "standaard";
+        for (String[] ic : ICONS) if (on(pm, ic[1], ic[0].equals("standaard"))) { cur = ic[0]; break; }
+        JSObject r = new JSObject(); r.put("icon", cur); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void set(PluginCall call) {
+        String want = call.getString("icon", "standaard");
+        String target = null;
+        for (String[] ic : ICONS) if (ic[0].equals(want)) target = ic[1];
+        if (target == null) { call.reject("unknown icon"); return; }
+        PackageManager pm = getContext().getPackageManager();
+        // enable the new one first, then disable the rest: there is always at least one icon
+        pm.setComponentEnabledSetting(comp(target), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+        for (String[] ic : ICONS) if (!ic[1].equals(target))
+            pm.setComponentEnabledSetting(comp(ic[1]), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+        JSObject r = new JSObject(); r.put("icon", want); call.resolve(r);
+    }
+}

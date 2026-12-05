@@ -1,0 +1,17 @@
+{
+  "appId": "io.github.twoonthecouch",
+  "appName": "Two on the Couch",
+  "webDir": "www",
+  "android": {"backgroundColor": "#0E1016"},
+  "plugins": {
+    "LocalNotifications": {"smallIcon": "ic_stat_tv", "iconColor": "#F5A65B"},
+    "BackgroundRunner": {
+      "label": "io.github.twoonthecouch.check",
+      "src": "runners/check.js",
+      "event": "check",
+      "repeat": true,
+      "interval": 120,
+      "autoStart": true
+    }
+  }
+}

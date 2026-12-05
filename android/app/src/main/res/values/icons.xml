@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icbg_standaard">#0E1016</color>
+    <color name="icbg_licht">#F6F3EE</color>
+    <color name="icbg_zwart">#000000</color>
+    <color name="icbg_goud">#16130D</color>
+    <color name="icbg_oranje">#EE8A3A</color>
+</resources>

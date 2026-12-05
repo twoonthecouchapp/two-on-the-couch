@@ -1,0 +1,14 @@
+{
+  "traktClientId": "",
+  "tmdbKey": "",
+  "githubRepo": "your-github-name/two-on-the-couch",
+  "kofi": "https://ko-fi.com/yourpage",
+  "firebase": {
+    "apiKey": "",
+    "authDomain": "",
+    "projectId": "",
+    "storageBucket": "",
+    "messagingSenderId": "",
+    "appId": ""
+  }
+}

@@ -1,0 +1,53 @@
+rules_version = '2';
+// Two on the Couch: who may read and write what.
+// Everyone signs in anonymously. A "couch" (household) is shared by the phones that know its invite code.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function member(hid) { return signedIn() && exists(/databases/$(database)/documents/households/$(hid)/joins/$(request.auth.uid)); }
+    function small() { return request.resource.data.keys().size() <= 16; }
+
+    // invite codes: look up one code at a time, never list them
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && code.size() == 8 && request.resource.data.keys().hasOnly(['hid'])
+                    && member(request.resource.data.hid);
+      allow update, delete: if false;
+    }
+
+    match /households/{hid} {
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['code', 'created'])
+                    && request.resource.data.code is string && request.resource.data.code.size() == 8;
+      allow get: if member(hid);
+      allow list, update, delete: if false;
+
+      // joining: only possible with the right invite code
+      match /joins/{uid} {
+        allow create: if signedIn() && request.auth.uid == uid
+                      && request.resource.data.keys().hasOnly(['code', 'seat', 'at'])
+                      && request.resource.data.code == get(/databases/$(database)/documents/households/$(hid)).data.code
+                      && request.resource.data.seat in ['a', 'b'];
+        allow read: if member(hid);
+        allow delete: if signedIn() && request.auth.uid == uid;
+        allow update: if false;
+      }
+
+      // the couch's data: scores, check-offs, watchlist changes, hidden shows, paused shows, swipes, meta
+      match /{coll}/{doc} {
+        allow read: if member(hid) && coll != 'joins';
+        allow write: if member(hid) && coll in ['ratings', 'ticks', 'watch', 'skips', 'paused', 'swipe', 'meta']
+                     && (request.resource == null || small());
+      }
+    }
+
+    // anonymous usage count: one +1 per phone per day, nothing else
+    match /stats/{day} {
+      allow read: if false;
+      allow create: if signedIn() && day.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$') && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == 1;
+      allow update: if signedIn() && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == resource.data.n + 1;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,818 @@
+(function(){
+const GN={drama:tx("Drama"),crime:tx("Crime"),mystery:tx("Mystery"),thriller:tx("Thriller"),action:tx("Action"),adventure:tx("Adventure"),comedy:tx("Comedy"),fantasy:tx("Fantasy"),"science-fiction":tx("Science fiction"),horror:tx("Horror"),documentary:tx("Documentary"),reality:tx("Reality"),romance:tx("Romance"),war:tx("War"),western:tx("Western"),family:tx("Family"),superhero:tx("Superhero"),anime:tx("Anime"),animation:tx("Animation"),history:tx("History"),suspense:tx("Suspense"),holiday:tx("Holiday"),"talk-show":tx("Talk show")};
+const LBL=[tx("Didn't like"),tx("Meh"),tx("Okay"),tx("Good"),tx("Loved it")];
+const MONTHS=I18N.months;
+const MOODS=[
+  {k:"alles",l:tx("Anything")},
+  {k:"spannend",l:tx("Gripping"),g:["thriller","crime","mystery","action","suspense","horror","war"]},
+  {k:"licht",l:tx("Light"),g:["comedy","animation"],not:["horror","thriller"]},
+  {k:"feel",l:tx("Feel-good"),g:["romance","family"],kw:["small town","friendship","romance","family relationships","feel good","love"]},
+  {k:"epos",l:tx("Epic"),g:["fantasy","science-fiction","history","western","adventure"]},
+  {k:"echt",l:tx("True story"),g:["documentary","reality"],kw:["based on true story","true crime","biography","based on real events","historical figure"]}
+];
+const $=s=>document.querySelector(s);
+const TRAKT_HDR={"trakt-api-version":"2","trakt-api-key":(window.TOTC_CONFIG||{}).traktClientId||""};
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt1=n=>I18N.num1(n);
+const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+
+let PAUSED=new Set(),MON=null,W=[],C=[],byId=new Map(),gen="",META={},RW={},mAt="",EP={},EPAT=0,TICKS=[],FRESH={at:0,items:{}};
+const S={names:{a:lsGet("totc.nameA",tx("Partner 1")),b:lsGet("totc.nameB",tx("Partner 2"))},r:{a:{},b:{}},skip:{a:new Set(),b:new Set(),s:new Set()},services:null,wl:new Map()};
+const UI={tab:"tonight",filter:"todo",q:"",rateN:30,who:"s",recN:12,tWho:lsGet("totc.tWho","s"),tTime:+lsGet("totc.tTime","0"),tMood:lsGet("totc.tMood","alles"),tAll:false,tPage:0,recMine:true,svcOpen:false};
+let db=null, snapAt="", liveRatings=false;
+const TODAY=new Date();
+
+/* ---------- opslag ---------- */
+const chains=new Map();
+function queue(path,fn){const prev=chains.get(path)||Promise.resolve();const next=prev.then(fn).catch(err=>{
+  showSave(tx("Saving failed. Please try again."));toast(tx("Saving failed. Please try again."));console.warn(err)});chains.set(path,next);return next;}
+function showSave(t){$("#saveState").textContent=t;}
+let rtT=null;
+function scheduleRetune(){clearTimeout(rtT);rtT=setTimeout(()=>{retune();renderRecs();renderTonight();renderTaste();},900);}
+function setScore(p,id,v){
+  
+  const cur=S.r[p][id];
+  if(cur===v){delete S.r[p][id];v=null}else S.r[p][id]=v;
+  renderHead();renderRate();scheduleRetune();
+  const ref=db.collection("ratings").doc(p+"_"+id);
+  showSave(tx("Saving…"));
+  queue(ref.path,()=> (v===null?ref.delete():ref.set({p,id,s:v,at:Date.now()})).then(()=>showSave(tx("Saved"))));
+}
+function toggleSkip(p,id){
+  const on=!S.skip[p].has(id); on?S.skip[p].add(id):S.skip[p].delete(id);
+  renderRecs();renderTonight();
+  
+  const ref=db.collection("skips").doc(p+"_"+id);
+  queue(ref.path,()=> on?ref.set({p,id,at:Date.now()}):ref.delete());
+}
+function saveServices(){
+  renderTonight();renderRecs();
+  const ref=db.doc("meta/services");
+  queue(ref.path,()=>ref.set({list:S.services||[],at:Date.now()}));
+}
+async function initDb(){
+  db=await window.SAApp.db();
+  db.doc("meta/services").onSnapshot(s=>{if(s.exists){const d=s.data();S.services=Array.isArray(d.list)?d.list:null;}renderTonight();renderRecs();},()=>{});
+  db.collection("ratings").onSnapshot(q=>{
+    const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&(x.p==="a"||x.p==="b"))r[x.p][x.id]=x.s;}
+    S.r=r;liveRatings=true;renderHead();renderRate();scheduleRetune();
+  },e=>{toast(tx("Lost the connection to your shared space. Restart the app."))});
+  db.collection("ticks").onSnapshot(q=>{
+    TICKS=q.docs.map(d=>({id:d.id,...d.data()})).filter(t=>t&&t.sid);renderTonight();renderRate();maybeSync(false);
+  },()=>{});
+  db.doc("meta/fresh").onSnapshot(s=>{if(s.exists){const d=s.data();FRESH={at:d.at||0,items:d.items||{}};renderTonight();renderRate();}},()=>{});
+  db.collection("watch").onSnapshot(q=>{
+    const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.sid)m.set(x.sid,{...x,id:d.id});}
+    S.wl=m;invalidateRec&&invalidateRec();renderRecs();renderTonight();if(UI.tab==="find")renderFind();maybeSync(false);
+  },()=>{});
+  db.collection("paused").onSnapshot(q=>{PAUSED=new Set(q.docs.map(d=>+(d.data()||{}).sid).filter(Boolean));renderTonight();},()=>{});
+  db.collection("swipe").onSnapshot(q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.id&&(x.p==="a"||x.p==="b"))m.set(x.p+"_"+x.id,x);}SW.votes=m;renderMatches();if(!$("#sw").hidden)swRender(true);},()=>{});
+  db.collection("skips").onSnapshot(q=>{
+    const k={a:new Set(),b:new Set(),s:new Set()};for(const d of q.docs){const x=d.data();if(x&&k[x.p])k[x.p].add(x.id);}
+    S.skip=k;renderRecs();renderTonight();
+  },()=>{});
+}
+
+/* ---------- funny lines while refreshing ---------- */
+const FUN=I18N.fun;
+let funLast=-1;
+function funLine(){let i;do{i=Math.floor(Math.random()*FUN.length)}while(FUN.length>1&&i===funLast);funLast=i;return FUN[i].replace("{a}",S.names.a).replace("{b}",S.names.b);}
+window.SAFun=funLine;
+let busyT=null;
+function setBusy(on,stage,pct){
+  const bar=$("#busyBar");if(!bar)return;
+  if(!on){bar.hidden=true;clearInterval(busyT);busyT=null;return;}
+  if(bar.hidden){bar.hidden=false;$("#busyFun").textContent=funLine();clearInterval(busyT);busyT=setInterval(()=>{$("#busyFun").textContent=funLine();},2800);}
+  if(stage!==undefined)$("#busyStage").textContent=stage;
+  const wrap=$("#busyPct").parentNode;
+  if(typeof pct==="number"){wrap.classList.remove("indet");$("#busyPct").style.width=Math.max(4,Math.min(100,pct))+"%";}
+  else{wrap.classList.add("indet");$("#busyPct").style.width="30%";}
+}
+window.SABusy=setBusy;
+/* ---------- check off to Trakt ---------- */
+let syncT=null;
+function pendingTicks(){return TICKS.filter(t=>t.status==="wacht").concat([...S.wl.values()].filter(w=>w.status==="wacht"||w.status==="verwijder"));}
+/* send check-offs and watchlist changes to Trakt shortly after a tap (the engine does the work) */
+function maybeSync(now){
+  if(!pendingTicks().length)return;
+  clearTimeout(syncT);syncT=setTimeout(()=>window.SAApp.runSync(),now?1500:8000);
+}
+async function addTick(sid,s,e){
+  
+  const t={sid,s,e,at:Date.now(),status:"wacht",by:QR.me||"a"};
+  const ref=db.collection("ticks").doc();
+  TICKS=TICKS.concat([{id:ref.id,...t}]);renderTonight();renderRate();
+  toast(esc(tx("{show} {ep} checked off",{show:byId.get(sid)?.t||"",ep:epCode([s,e])})),'<button class="linkbtn" type="button" data-undo="'+ref.id+'">'+tx("Undo")+'</button>');
+  await queue(ref.path,()=>ref.set(t));
+  maybeSync(true);
+  finaleCheck(sid,[[s,e]]);
+}
+/* ---------- check off episodes from the episode list (any show, also new ones) ---------- */
+const EPS={sid:null,seasons:[],S:1};
+function showById(id){return byId.get(id)||C.find(x=>x.id===id)||(typeof FIND!=="undefined"&&FIND.get(id))||null;}
+function seenUpTo(id){ // furthest episode watched according to Trakt + check-offs
+  const e=effEP(id);let far=e?[e[1],e[2]]:[0,0];
+  for(const t of TICKS)if(t.sid===id&&t.status!=="fout"&&(t.s>far[0]||(t.s===far[0]&&t.e>far[1])))far=[t.s,t.e];
+  return far;}
+async function openEps(id){
+  const c=showById(id);
+  EPS.sid=id;EPS.seasons=[];$("#epTitle").textContent=c?c.t:tx("Episodes");
+  $("#epSeasons").innerHTML="";$("#epList").innerHTML='<p class="small muted">'+tx("Loading episodes…")+'</p>';
+  $("#epSheet").hidden=false;document.body.style.overflow="hidden";
+  renderRecap(id);
+  try{
+    const r=await fetch("https://api.trakt.tv/shows/"+id+"/seasons?extended=episodes,full",{headers:TRAKT_HDR});
+    if(!r.ok)throw new Error(tx("Trakt error {code}",{code:r.status}));
+    const data=await r.json();if(EPS.sid!==id)return;
+    EPS.seasons=(data||[]).filter(s=>s.number>0&&(s.episodes||[]).length).map(s=>({n:s.number,eps:s.episodes.map(e=>({n:e.number,t:e.title||"",a:e.first_aired||null}))}));
+    const far=seenUpTo(id);
+    // start at the season with the next episode
+    const nxt=EPS.seasons.find(s=>s.n>far[0]||(s.n===far[0]&&s.eps.some(e=>e.n>far[1])));
+    EPS.S=nxt?nxt.n:(EPS.seasons.length?EPS.seasons[EPS.seasons.length-1].n:1);
+    renderEps();
+  }catch(e){$("#epList").innerHTML='<p class="small muted">'+esc(tx("Couldn't load right now ({why}). Try again in a moment.",{why:e.message}))+'</p>';}
+}
+function closeEps(){$("#epSheet").hidden=true;document.body.style.overflow="";EPS.sid=null;}
+function renderEps(){
+  const id=EPS.sid;if(!id)return;const far=seenUpTo(id);const now=Date.now();
+  $("#epSeasons").innerHTML=EPS.seasons.map(s=>'<button type="button" data-eps-s="'+s.n+'" aria-pressed="'+(s.n===EPS.S)+'">'+tx("Season {n}",{n:s.n})+'</button>').join("");
+  const s=EPS.seasons.find(x=>x.n===EPS.S);
+  $("#epList").innerHTML=s?s.eps.map(e=>{const seen=s.n<far[0]||(s.n===far[0]&&e.n<=far[1]);const fut=e.a&&Date.parse(e.a)>now;
+    return '<button type="button" class="ep'+(seen?" seen":"")+(fut?" future":"")+'" data-epmark="'+s.n+':'+e.n+'"><span class="ck">'+(seen?"\u2713":"")+'</span><span class="no">'+epCode([s.n,e.n])+'</span><span class="tt">'+esc(fut?tx("Not aired yet"):e.t)+'</span></button>';}).join(""):'<p class="small muted">'+tx("No episodes found.")+'</p>';
+  const cur=$("#epSeasons [aria-pressed=true]");if(cur)cur.scrollIntoView({inline:"center",block:"nearest"});
+}
+/* previously on + pause, at the top of the episode sheet */
+async function renderRecap(id){
+  const box=$("#epRecap");const s=byId.get(id);const far=seenUpTo(id);
+  if(!s||!far[0]){box.hidden=true;box.innerHTML="";return;}
+  const e=effEP(id);const last=(e&&e[4])||s.lw;const days=daysSince(last);
+  const pz=PAUSED.has(id);
+  box.hidden=false;
+  box.innerHTML='<div class="rtop"><span>'+tx("Last watched:")+' <b>'+epCode(far)+'</b>'+(days<9000?' · '+(days===0?tx("today"):days===1?tx("yesterday"):tx("{n} days ago",{n:days})):"")+'</span><button class="linkbtn" type="button" data-pause="'+id+'">'+(pz?tx("Resume"):tx("Pause"))+'</button></div><div id="recapTxt"></div>';
+  const meta=META[id]||{};
+  if(!window.SARecap||!meta.tm)return;
+  const r=await window.SARecap(meta.tm,far[0],far[1]);if(EPS.sid!==id||!r||!r.text)return;
+  const t=$("#recapTxt");if(!t)return;
+  t.innerHTML='<details'+(days>=30?" open":"")+'><summary>'+tx("Previously on")+' '+esc(epCode(far))+(r.title?" · "+esc(r.title):"")+'</summary><p>'+esc(r.text)+'</p><p class="small muted">'+tx("About the last episode you watched, so no spoilers for what's next.")+'</p></details>';
+}
+async function togglePause(id){
+  const on=!PAUSED.has(id);const s=byId.get(id);
+  on?PAUSED.add(id):PAUSED.delete(id);renderTonight();if(EPS.sid===id)renderRecap(id);
+  const ref=db.collection("paused").doc(String(id));
+  toast(esc(tx(on?"{show} paused: no longer in Keep watching":"{show} is back in Keep watching",{show:s?s.t:""})));
+  await queue(ref.path,()=>on?ref.set({sid:id,at:Date.now()}):ref.delete());
+}
+/* after the last episode of a season: ask for a score */
+function finaleCheck(id,eps,seasons){
+  const sc=(META[id]||{}).sc||{};let fin=null;
+  for(const [s,e] of eps){let n=sc[s]||sc[String(s)];
+    if(!n&&seasons){const x=seasons.find(q=>q.n===s);if(x)n=Math.max(...x.eps.map(q=>q.n));}
+    if(n&&e===n)fin=s;}
+  if(fin==null)return;
+  const s=showById(id);if(!s)return;
+  setTimeout(()=>openFinale(id,fin),900);
+}
+let FIN=null;
+function openFinale(id,season){
+  const s=showById(id);FIN={id,season};
+  $("#finTitle").textContent=tx("Season {n} of {show} is done!",{n:season,show:s.t});
+  $("#finText").textContent=tx("What do you think of the show now? Your scores improve the recommendations.");
+  renderFinPicks();$("#finSheet").hidden=false;document.body.style.overflow="hidden";
+}
+function renderFinPicks(){
+  if(!FIN)return;const id=FIN.id;
+  $("#finPicks").innerHTML=["a","b"].map(p=>{const cur=S.r[p][id];let h="";
+    for(let v=0;v<5;v++)h+='<button type="button" data-p="'+p+'" data-id="'+id+'" data-v="'+v+'" aria-pressed="'+(cur===v)+'" title="'+LBL[v]+'">'+v+'</button>';
+    return '<div class="frow2"><b class="'+p+'">'+esc(S.names[p])+'</b><div class="pick '+p+'" role="group" aria-label="'+esc(tx("Score by {name}",{name:S.names[p]}))+'">'+h+'</div></div>';}).join("")+'<p class="finlegend">0 = '+LBL[0]+' · 2 = '+LBL[2]+' · 4 = '+LBL[4]+'</p>';
+}
+function closeFinale(){$("#finSheet").hidden=true;document.body.style.overflow="";FIN=null;}
+async function markUpTo(S,E){
+  const id=EPS.sid;if(!id)return;const far=seenUpTo(id);const c=showById(id);
+  const todo=[];
+  for(const s of EPS.seasons)for(const e of s.eps){
+    if(s.n>S||(s.n===S&&e.n>E))continue;
+    if(s.n<far[0]||(s.n===far[0]&&e.n<=far[1]))continue;
+    if(e.a&&Date.parse(e.a)>Date.now())continue;
+    todo.push([s.n,e.n]);}
+  if(!todo.length){toast(tx("Those were already marked as watched."));return;}
+  const at=Date.now();const ids=[];
+  for(let i=0;i<todo.length;i++){
+    const [s,e]=todo[i];const t={sid:id,s,e,at:at+i,status:"wacht",by:QR.me||"a"};
+    const ref=db.collection("ticks").doc();ids.push(ref.id);TICKS=TICKS.concat([{id:ref.id,...t}]);
+    queue(ref.path,()=>ref.set(t));}
+  closeEps();renderTonight();renderRate();
+  toast(esc(tx(todo.length>1?"{show} up to {ep} checked off ({n} episodes)":"{show} {ep} checked off",{show:c?c.t:"",ep:epCode([S,E]),n:todo.length})),'<button class="linkbtn" type="button" data-undos="'+ids.join(",")+'">'+tx("Undo")+'</button>');
+  maybeSync(true);
+  finaleCheck(id,todo,EPS.seasons);
+}
+async function undoTicks(list){for(const id of list)await undoTick(id,true);toast(tx("Undone"));}
+async function undoTick(id,quiet){
+  const t=TICKS.find(x=>x.id===id);if(!t)return;
+  if(t.status!=="wacht"){toast(tx("Already sent to Trakt. Remove it there if it was a mistake."));return;}
+  TICKS=TICKS.filter(x=>x.id!==id);renderTonight();renderRate();if(!quiet)toast(tx("Undone"));
+  const ref=db.collection("ticks").doc(id);queue(ref.path,()=>ref.delete());
+}
+/* ---------- watchlist (shared account: counts for both of you) ---------- */
+function onWl(c){const w=S.wl.get(c.id);if(w)return w.status!=="verwijder"&&w.status!=="weg";return !!c.wl;}
+async function toggleWatch(id){
+  const c=byId.get(id)||C.find(x=>x.id===id)||(typeof FIND!=="undefined"&&FIND.get(id));if(!c)return;
+  const on=onWl(c);const w=S.wl.get(id);const ref=db.collection("watch").doc(String(id));
+  if(!on){
+    const doc={sid:id,op:"add",status:"wacht",at:Date.now(),by:QR.me||"a"};
+    S.wl.set(id,{...doc,id:String(id)});addLiveShow(id);
+    toast(esc(tx("{show} is on your watchlist",{show:c.t})));
+    await queue(ref.path,()=>ref.set(doc));
+  }else{
+    if(w&&w.status==="wacht"){S.wl.delete(id);toast(tx("Removed from the watchlist"));await queue(ref.path,()=>ref.delete());}
+    else{const doc={sid:id,op:"remove",status:"verwijder",at:Date.now(),by:QR.me||"a"};S.wl.set(id,{...doc,id:String(id)});toast(esc(tx("{show} comes off the watchlist",{show:c.t})));await queue(ref.path,()=>ref.set(doc));}
+  }
+  invalidateRec();renderRecs();renderTonight();if(UI.tab==="find")renderFind();maybeSync(true);
+}
+let toastT=null;
+function toast(html,extra){const el=$("#toast");el.innerHTML='<span>'+html+'</span>'+(extra||"");el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true;},6000);}
+
+/* ---------- data ---------- */
+function candObj(x){return {id:x[0],sl:x[1],t:x[2],y:x[3],g:x[4]?x[4].split("|"):[],n:x[5],c:x[6],r:x[7],v:x[8],st:x[9],ae:x[10],o:x[11],l:x[12]?x[12].split(",").map(s=>s.split(":").map(Number)):[],rec:x[13],wl:x[14]};}
+/* take a show from Discover straight into the recommendations (with TMDB data, kept) */
+async function addLiveShow(id){
+  if(byId.get(id)||C.find(x=>x.id===id))return;
+  const f=typeof FIND!=="undefined"&&FIND.get(id);
+  let res=null;
+  if(window.SAHooks&&window.SAHooks.addShow){try{res=await window.SAHooks.addShow(id);}catch(e){console.warn(e);}}
+  if(!res&&f){const txt=(typeof NLTXT!=="undefined"&&NLTXT.get(id))||f.o||"";
+    res={row:[f.id,f.sl,f.t,f.y,f.g.join("|"),f.n,"",f.r,f.v,f.st||"r",f.ae,txt,"",0,1],meta:f.pp?{tp:f.pp}:{}};}
+  if(!res||C.find(x=>x.id===id))return;
+  META[id]=Object.assign(META[id]||{},res.meta);C.push(candObj(res.row));
+  MD=null;invalidateRec();renderRecs();renderTonight();if(UI.tab==="find")renderFind();
+}
+function unpack(d){
+  gen=d.gen;META=d.m||{};mAt=d.mAt||"";EP=d.ep||{};EPAT=d.epAtMs||0;MON=d.mon||null;
+  RW={};for(const k in (d.rw||{}))RW[k]=d.rw[k].split(",").map(s=>s.split(":").map(Number));
+  W=d.w.map(x=>({id:x[0],sl:x[1],t:x[2],y:x[3],g:x[4]?x[4].split("|"):[],n:x[5],c:x[6],r:x[7],v:x[8],st:x[9],ae:x[10],p:x[11],lw:x[12]}));
+  C=d.c.map(candObj);
+  W.forEach(s=>byId.set(s.id,s));
+}
+let P={};
+function thumb(s,cls){const u=P[s.id];return u?'<img class="'+(cls||"thumb")+'" src="'+u+'" alt="" loading="lazy" decoding="async">':'';}
+function dateNL(s){if(!s)return"";const [y,m,d]=s.split("-").map(Number);return I18N.date(d,MONTHS[m-1],y)}
+function shortDate(s){if(!s)return"";const [y,m,d]=s.split("-").map(Number);return I18N.date(d,MONTHS[m-1])}
+function daysSince(s){if(!s)return 9999;return Math.floor((TODAY-new Date(s+"T12:00:00"))/864e5);}
+function provs(id){return (META[id]&&META[id].pv)||[];}
+function runtime(id){return META[id]&&META[id].rt||null;}
+function onMine(id){const pv=provs(id);if(!pv.length)return false;if(!S.services||!S.services.length)return true;return pv.some(p=>S.services.includes(p));}
+
+/* watch status based on Trakt: watched episodes versus aired */
+/* check-offs since the last refresh count right away */
+/* episodes between (S,E) and the last aired one la, with season lengths from TMDB */
+function epsBetween(id,S,E,la){if(!la||la[0]<S||(la[0]===S&&la[1]<=E))return 0;if(la[0]===S)return la[1]-E;
+  const sc=(META[id]&&META[id].sc)||{};let n=Math.max(0,(sc[S]||E)-E);for(let k=S+1;k<la[0];k++)n+=sc[k]||0;return n+la[1];}
+function effEP(id){
+  const e=EP[id];if(!e)return e;
+  const mine=TICKS.filter(t=>t.sid===id&&t.at>EPAT&&t.status!=="fout");
+  let [u,S,E,left,at]=e;
+  for(const t of mine.sort((a,b)=>a.s-b.s||a.e-b.e)){if(t.s>S||(t.s===S&&t.e>E)){S=t.s;E=t.e;left=Math.max(0,left-1);u++;}}
+  if(mine.length)at=new Date(Math.max(...mine.map(t=>t.at))).toISOString().slice(0,10);
+  // daily check (meta/fresh): new episodes since the last refresh
+  const f=FRESH.at>EPAT&&FRESH.items[id];
+  if(f&&f.la)left=Math.max(left,epsBetween(id,S,E,f.la));
+  return [u,S,E,left,at];
+}
+/* progress: exact from the episode history (EP) when there is one, otherwise an estimate */
+function nextEp(s,S,E){const sc=(META[s.id]&&META[s.id].sc)||{};return E<(sc[S]||0)?[S,E+1]:[S+1,1];}
+function epCode(x){return "S"+String(x[0]).padStart(2,"0")+"E"+String(x[1]).padStart(2,"0");}
+function statusOf(s){
+  const best=Math.max(S.r.a[s.id]??-1,S.r.b[s.id]??-1);
+  const fr=FRESH.at>EPAT&&FRESH.items[s.id];
+  const nx=fr?fr.nx:(META[s.id]&&META[s.id].nx);
+  const e=effEP(s.id);
+  if(e){
+    const [u,Sx,Ex,left,at]=e;const ae=Math.max(s.ae||0,u);const days=daysSince(at||s.lw);
+    const ended=s.st==="e"||s.st==="c";
+    const gap=Math.max(0,(s.ae||0)-u);
+    if(left>0){
+      const nse=nextEp(s,Sx,Ex),nxt=epCode(nse);
+      if(days<=120)return {k:"nieuw",n:left,l:tx(left===1?"1 episode to go · next {ep}":"{n} episodes to go · next {ep}",{n:left,ep:nxt}),u,ae,cls:"new",next:nxt,nse};
+      if(best>=3)return {k:"achter",n:left,l:tx("Behind · {n} to go · next {ep}",{n:left,ep:nxt}),u,ae,cls:"busy",next:nxt,nse};
+      return {k:"gestopt",n:left,l:tx("Stopped · {n} to go",{n:left}),u,ae,cls:"stop",next:nxt,nse};
+    }
+    // Trakt counts more aired episodes than TMDB: the next episode is already out
+    if(!ended&&gap>0&&gap<=3){const nse=nextEp(s,Sx,Ex),nxt=epCode(nse);
+      if(days<=120)return {k:"nieuw",n:gap,l:tx(gap===1?"1 episode to go · next {ep}":"{n} episodes to go · next {ep}",{n:gap,ep:nxt}),u,ae,cls:"new",next:nxt,nse};
+      return {k:best>=3?"achter":"gestopt",n:gap,l:tx("Behind · {n} to go",{n:gap}),u,ae,cls:"busy",next:nxt,nse};}
+    if(ended)return {k:"uitgekeken",l:tx("Finished"),u,ae};
+    return {k:"bij",l:nx?tx("New episode {date}",{date:shortDate(nx)}):tx("Caught up · waiting for a new season"),u,ae,nx};
+  }
+  const ae=s.ae||0,u=Math.min(s.p||0,ae||s.p||0),frac=ae?u/ae:1,days=daysSince(s.lw);
+  if(frac>=0.9){
+    if(s.st==="e"||s.st==="c")return {k:"uitgekeken",l:tx("Finished"),u,ae};
+    if(u<ae)return {k:"nieuw",n:ae-u,l:tx(ae-u===1?"1 new episode":"{n} new episodes",{n:ae-u}),u,ae,cls:"new"};
+    return {k:"bij",l:nx?tx("New episode {date}",{date:shortDate(nx)}):tx("Caught up"),u,ae,nx};
+  }
+  if(days<=45)return {k:"bezig",l:tx("Watching · ep. {u} of {ae}",{u,ae}),u,ae,cls:"busy"};
+  if(best>=3)return {k:"achter",l:tx("Behind · {u} of {ae}",{u,ae}),u,ae,cls:"busy"};
+  return {k:"gestopt",l:tx("Stopped after {u} of {ae}",{u,ae}),u,ae,cls:"stop"};
+}
+function moodOk(item,mk){
+  const m=MOODS.find(x=>x.k===mk);if(!m||mk==="alles")return true;
+  if(m.not&&item.g.some(g=>m.not.includes(g)))return false;
+  if(m.g&&item.g.some(g=>m.g.includes(g)))return true;
+  const kw=(META[item.id]&&META[item.id].kw)||[];
+  return !!(m.kw&&kw.some(k=>m.kw.includes(k)));
+}
+function timeOk(id,t){if(!t)return true;const rt=runtime(id);if(!rt)return false;return t===30?rt<=36:rt<=65;}
+
+/*MODEL*/
+
+/* ---------- render ---------- */
+let HP=new Set();
+function posterUrl(id){if(HP.has(id))return "p/"+id+".webp";const m=META[id]||{};return m.pp?"https://image.tmdb.org/t/p/w185"+m.pp:m.tp?"https://"+m.tp:(P[id]||"");}
+function poster(s,w,h){const u=posterUrl(s.id);return u?'<img class="poster" src="'+u+'" alt="" width="'+w+'" height="'+h+'" style="width:'+w+'px;height:'+h+'px" loading="lazy" decoding="async">':'';}
+function renderNames(){
+  for(const [sel,p] of [["#nameA","a"],["#nameB","b"],["#fwA","a"],["#fwB","b"],["#twA","a"],["#twB","b"],["#qmA","a"],["#qmB","b"]]){const el=$(sel);if(el)el.textContent=S.names[p];}
+}
+function renderHead(){
+  for(const p of["a","b"]){const n=W.filter(s=>s.id in S.r[p]).length;$("#stat"+p.toUpperCase()).textContent=n+"/"+W.length;}
+}
+function picker(p,s){
+  const v=S.r[p][s.id];
+  let h='<div class="rater '+p+'"><div class="lbl"><i class="dot '+p+'"></i><span>'+esc(S.names[p])+'</span></div><div class="pick" role="group" aria-label="'+esc(tx("Score by {name} for {show}",{name:S.names[p],show:s.t}))+'">';
+  for(let i=0;i<5;i++)h+='<button type="button" data-p="'+p+'" data-id="'+s.id+'" data-v="'+i+'" aria-pressed="'+(v===i)+'" aria-label="'+i+' '+LBL[i]+'">'+i+'<small>'+LBL[i]+'</small></button>';
+  h+='<button type="button" class="ns" data-p="'+p+'" data-id="'+s.id+'" data-v="-1" aria-pressed="'+(v===-1)+'">'+tx("Didn't watch")+'</button></div></div>';
+  return h;
+}
+function spill(p,v){if(v===undefined)return '<span class="spill '+p+'">–</span>';if(v===-1)return '<span class="spill ns '+p+'">'+tx("n/w")+'</span>';return '<span class="spill set '+p+'">'+v+'</span>';}
+const OPEN=new Set();
+function renderRate(){
+  if(!W.length)return;
+  const todoA=W.filter(s=>!(s.id in S.r.a)).length,todoB=W.filter(s=>!(s.id in S.r.b)).length;
+  $("#qctaTitle").textContent=todoA||todoB?tx("Quick rating"):tx("Everything is rated");
+  $("#qctaSub").textContent=(todoA||todoB)?tx("{a}: {na} to go · {b}: {nb} to go. One show per screen, big buttons.",{a:S.names.a,na:todoA,b:S.names.b,nb:todoB}):tx("New shows show up here after a refresh.");
+  $("#quickBtn").hidden=!(todoA||todoB);
+  const q=UI.q.trim().toLowerCase();
+  let list=W.filter(s=>!q||s.t.toLowerCase().includes(q));
+  if(UI.filter==="todo")list=list.filter(s=>!(s.id in S.r.a)||!(s.id in S.r.b));
+  if(UI.filter==="diff")list=list.filter(s=>S.r.a[s.id]>=0&&S.r.b[s.id]>=0&&Math.abs(S.r.a[s.id]-S.r.b[s.id])>=2);
+  const total=list.length;list=list.slice(0,UI.rateN);
+  $("#rateCount").textContent= total? tx(UI.filter==="todo"?"{n} not yet rated by both of you · tap a show to rate":UI.filter==="diff"?"{n} where you differ by 2 points or more":"{n} · tap a show to rate",{n:tx(total===1?"1 show":"{n} shows",{n:total})}):"";
+  const el=$("#rateList");
+  if(!total){el.innerHTML='<div class="empty-card">'+(UI.filter==="todo"?"<strong>"+tx("All rated.")+"</strong> "+tx("Check Tonight for what to watch next."):UI.filter==="diff"?tx("No shows with a big difference yet."):tx("No show found."))+'</div>';}
+  else el.innerHTML=list.map(s=>{const st=statusOf(s);const open=OPEN.has(s.id);
+    return '<div class="rrow"><button class="rr" type="button" data-open="'+s.id+'" aria-expanded="'+open+'">'+poster(s,40,60)+'<span class="info"><h3>'+esc(s.t)+'</h3><span class="stt '+(st.cls||"")+'">'+esc(st.l)+'</span></span><span class="pills" aria-label="Scores">'+spill("a",S.r.a[s.id])+spill("b",S.r.b[s.id])+'</span></button>'+
+      (open?'<div class="rexp"><div class="meta">'+[s.y,esc(s.n),runtime(s.id)?runtime(s.id)+" min":"",s.lw?tx("last watched {date}",{date:dateNL(s.lw)}):""].filter(Boolean).join(" · ")+'</div>'+picker("a",s)+picker("b",s)+'</div>':'')+'</div>';}).join("");
+  $("#rateMore").hidden=total<=UI.rateN;
+}
+function reason(p,o){
+  const nm=S.names;
+  const src=(o.srcs||[]).map(id=>byId.get(+id)).filter(Boolean).slice(0,3);
+  if(src.length){
+    const names=src.map(s=>s.t);
+    const list=names.length>1?names.slice(0,-1).join(", ")+" "+tx("and")+" "+names[names.length-1]:names[0];
+    if(p==="s"){
+      if(src.length===1){const s=src[0],a=S.r.a[s.id],b=S.r.b[s.id];return tx("Similar to {list}",{list:s.t})+(a>=0&&b>=0?" ("+nm.a+" "+a+" · "+nm.b+" "+b+")":"");}
+      return tx(src.every(s=>S.r.a[s.id]>=3&&S.r.b[s.id]>=3)?"Similar to {list}, which you both liked":"Similar to {list}",{list});
+    }
+    if(src.length===1){const v=S.r[p][src[0].id];return tx("Similar to {list}",{list:src[0].t})+(v>=0?" ("+(p==="a"?nm.a:nm.b)+": "+v+")":"");}
+    return tx("Similar to {list}, which {name} rated highly",{list,name:p==="a"?nm.a:nm.b});
+  }
+  if(o.topG)return tx(p==="s"?"Fits your taste for {genre}":"Fits the taste for {genre}",{genre:(GN[o.topG]||o.topG).toLowerCase()});
+  return tx("Highly rated on Trakt");
+}
+function scoreHtml(r,p){
+  const nm=S.names;
+  const a='<span class="pa">'+esc(nm.a)+' <b class="num">'+fmt1(r.A.pr)+'</b></span>',b='<span class="pb">'+esc(nm.b)+' <b class="num">'+fmt1(r.B.pr)+'</b></span>';
+  return '<div class="score"><span>'+tx("Expected")+'</span>'+(p==="s"?a+b:p==="a"?a:b)+'<span class="num">Trakt ★ '+fmt1(r.c.r)+'</span></div>';
+}
+const CC=I18N.abroad();
+const ABN={"Paramount Plus Premium":"Paramount+","Paramount Plus Essential":"Paramount+","Paramount Plus":"Paramount+","Peacock Premium":"Peacock","Peacock Premium Plus":"Peacock","Now TV":"NOW","Now TV Cinema":"NOW","BBC iPlayer":"BBC iPlayer","Amazon Prime Video":"Prime Video","Apple TV Plus":"Apple TV+","Max":"HBO Max"};
+const ABPRIO=["Netflix","Prime Video","HBO Max","Disney+","Hulu","Apple TV+","Paramount+","Peacock","BBC iPlayer","ITVX","Channel 4","NOW","AMC+","Starz","MGM+"];
+function abroad(id){
+  const nl=new Set(provs(id));const x=(META[id]&&META[id].pvx)||{};const by={};
+  for(const cc of Object.keys(CC))for(const raw of (x[cc]||[])){const p=ABN[raw.trim()]||raw.trim();if(nl.has(p))continue;const l=(by[p]=by[p]||[]);if(!l.includes(CC[cc]))l.push(CC[cc]);}
+  const rank=p=>{const i=ABPRIO.indexOf(p);return i<0?99:i;};
+  return Object.entries(by).filter(([p])=>rank(p)<99).sort((a,b)=>rank(a[0])-rank(b[0])||b[1].length-a[1].length);
+}
+function pvHtml(id){
+  const pv=provs(id);const mine=S.services&&S.services.length?S.services:null;
+  const sorted=mine?pv.slice().sort((x,y)=>(mine.includes(y)?1:0)-(mine.includes(x)?1:0)):pv;
+  let h=sorted.slice(0,3).map(p=>'<span class="pv'+(mine&&mine.includes(p)?" mine":"")+'">'+esc(p)+'</span>').join("");
+  const ab=abroad(id);
+  if(!pv.length)h='<span class="pv none">'+esc(tx("Not in {country}",{country:I18N.country}))+'</span>';
+  h+=ab.slice(0,pv.length?1:2).map(([p,cs])=>'<span class="pv abroad" title="'+esc(tx("{service} in {where}",{service:p,where:cs.join(", ")}))+'">'+esc(p)+' · '+cs.slice(0,3).join(", ")+(cs.length>3?" +"+(cs.length-3):"")+'</span>').join("");
+  if(!pv.length&&!ab.length)h='<span class="pv none">'+tx("Not streaming anywhere")+'</span>';
+  return h;
+}
+function firstWhere(id){const pv=provs(id);if(pv.length)return pv[0];const ab=abroad(id)[0];return ab?ab[0]+" · "+ab[1][0]:"";}
+function cardMeta(c){const m=META[c.id]||{};return [c.y,runtime(c.id)?"± "+runtime(c.id)+" min":"",m.ns?tx(m.ns===1?"1 season":"{n} seasons",{n:m.ns}):(c.ae?tx("{n} eps",{n:c.ae}):"")].filter(Boolean).join(" · ");}
+let REC=null;
+function getRec(){if(!REC)REC=recommend();return REC;}
+function invalidateRec(){REC=null;}
+const PLAY='<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="width:14px;height:14px"><path d="M4.5 2.8v10.4L13 8z"/></svg>';
+function trailerUrl(c){const m=META[c.id]||{};return m.yt?"https://www.youtube.com/watch?v="+encodeURIComponent(m.yt):"https://www.youtube.com/results?search_query="+encodeURIComponent(c.t+" "+(c.y||"")+" trailer");}
+function trailerLink(c,cls){return '<a class="'+(cls||"link")+'" href="'+trailerUrl(c)+'" target="_blank" rel="noopener" aria-label="'+esc(tx("Trailer for {show} on YouTube",{show:c.t}))+'">'+PLAY+tx("Trailer")+'</a>';}
+const BM='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" style="width:14px;height:14px"><path d="M4 2.5h8v11l-4-2.6-4 2.6z"/></svg>';
+const BMF='<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="width:14px;height:14px"><path d="M4 2.5h8v11l-4-2.6-4 2.6z"/></svg>';
+function watchBtn(c,cls){const on=onWl(c);return '<button class="'+(cls||"linkbtn wl")+(on?" on":"")+'" type="button" data-wl="'+c.id+'" aria-pressed="'+on+'">'+(on?BMF+tx("On watchlist"):BM+tx("Watchlist"))+'</button>';}
+const CHECK='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:14px;height:14px"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+function epsBtn(c,cls){return '<button class="'+(cls||"link wlb")+'" type="button" data-eps="'+c.id+'" aria-label="'+esc(tx("Check off episodes of {show}",{show:c.t}))+'">'+CHECK+tx("Watched")+'</button>';}
+/* the poster opens the show on Trakt */
+function traktPoster(c,html){return '<a class="plink" href="https://app.trakt.tv/shows/'+encodeURIComponent(c.sl)+'" target="_blank" rel="noopener" aria-label="'+esc(tx("{show} on Trakt",{show:c.t}))+'">'+html+'</a>';}
+const MORE='<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="width:16px;height:16px"><circle cx="3" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="13" cy="8" r="1.6"/></svg>';
+function moreBtn(c,p,cls,hero){return '<button class="'+(cls||"link")+' morebtn" type="button" data-more="'+c.id+'" data-mp="'+p+'"'+(hero?' data-hero="1"':'')+' aria-label="'+esc(tx("More options for {show}",{show:c.t}))+'">'+MORE+'</button>';}
+function renderRecs(){
+  if(!W.length)return;
+  invalidateRec();const R=getRec();const p=UI.who;
+  for(const b of document.querySelectorAll("#rWho button"))b.setAttribute("aria-pressed",b.dataset.p===p);
+  const key=p==="s"?"S":p.toUpperCase();
+  const hasSvc=S.services&&S.services.length;
+  $("#recMine").closest("label").hidden=true;
+  let rows=R.rows.filter(r=>!S.skip[p].has(r.c.id));
+  rows=diversify(rows,key);
+  $("#recNote").innerHTML=tx(rows.length===1?"1 show":"{n} shows",{n:rows.length})+(S.skip[p].size?' · <button class="linkbtn" type="button" id="unhide">'+tx("Show {n} hidden",{n:S.skip[p].size})+'</button>':'');
+  const total=rows.length;rows=rows.slice(0,UI.recN);
+  $("#recList").innerHTML=rows.map((r,i)=>{const c=r.c;const o=r[key];
+    return '<article class="rcard">'+traktPoster(c,poster(c,76,114))+'<div class="info"><div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span class="rank num">#'+(i+1)+'</span><span class="rtop">'+(onWl(c)?'<span class="badge2">'+tx("On your watchlist")+'</span>':'')+moreBtn(c,p,"link")+'</span></div>'+
+      '<h3>'+esc(c.t)+'</h3><div class="meta num">'+cardMeta(c)+'</div><div class="pvs">'+pvHtml(c.id)+'</div>'+
+      '<p class="why">'+esc(reason(p,o))+'</p><p class="desc clamp2">'+esc(c.o)+'</p>'+scoreHtml(r,p)+
+      '<div class="actions">'+trailerLink(c)+watchBtn(c,"link wlb")+epsBtn(c)+'</div></div></article>';}).join("")||'<div class="empty-card">'+tx("No recommendations with these settings.")+'</div>';
+  $("#recMore").hidden=total<=UI.recN;
+}
+
+/* ---------- vanavond ---------- */
+function allProviders(){const cnt={};for(const id in META)for(const p of (META[id].pv||[]))cnt[p]=(cnt[p]||0)+1;return Object.entries(cnt).filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);}
+function eligibleWatch(s,who){
+  const ra=S.r.a[s.id],rb=S.r.b[s.id];
+  if(who==="s")return ra!==-1&&rb!==-1&&!(ra<=1&&rb<=1)&&!(ra===0||rb===0);
+  const v=S.r[who][s.id];return v!==-1&&!(v<=1);
+}
+function renderTonight(){
+  if(!W.length)return;
+  const who=UI.tWho;
+  for(const b of document.querySelectorAll("#tWho button"))b.setAttribute("aria-pressed",b.dataset.p===who);
+  for(const b of document.querySelectorAll("#tTime button"))b.setAttribute("aria-pressed",+b.dataset.t===UI.tTime);
+  $("#tMood").innerHTML=MOODS.map(m=>'<button type="button" data-mood="'+m.k+'" aria-pressed="'+(m.k===UI.tMood)+'">'+m.l+'</button>').join("");
+  const cur=new Set(S.services||[]);
+  $("#svcChips").innerHTML=allProviders().map(p=>'<button type="button" data-svc="'+esc(p)+'" aria-pressed="'+cur.has(p)+'">'+esc(p)+'</button>').join("");
+  const hasSvc=S.services&&S.services.length;
+  $("#svcHint").textContent=tx("Just a highlight: your services are marked in orange. Recommendations always come from every service.");
+  $("#tAll").closest("label").hidden=true;
+  const moodL=(MOODS.find(m=>m.k===UI.tMood)||MOODS[0]).l;
+  const nF=(UI.tTime?1:0)+(UI.tMood!=="alles"?1:0);
+  $("#fCount").textContent=nF?tx("Filters")+" · "+nF:tx("Filters");$("#fBtn").classList.toggle("has",nF>0);$("#fBtn").setAttribute("aria-label",nF?tx("Filters, {n} active",{n:nF}):tx("Filters"));
+  $("#fSum").textContent=[UI.tTime===30?tx("Short episodes"):UI.tTime===60?tx("Up to an hour"):tx("Any length"),UI.tMood==="alles"?tx("in the mood for anything"):tx("in the mood for {mood}",{mood:moodL.toLowerCase()}),tx("all services")].join(" · ");
+  $("#filters").hidden=!UI.fOpen;$("#fBtn").setAttribute("aria-expanded",!!UI.fOpen);
+  // keep watching: everything with episodes to go, like Trakt's "Watching"
+  const order={nieuw:0,bezig:1,achter:2,gestopt:3};
+  let cont=W.map(s=>({s,st:statusOf(s)})).filter(x=>x.st.k in order);
+  const paused=cont.filter(x=>PAUSED.has(x.s.id));cont=cont.filter(x=>!PAUSED.has(x.s.id));
+  const lastAt=s=>(EP[s.id]&&EP[s.id][4])||s.lw||"";
+  cont.sort((x,y)=>(x.st.k==="nieuw"?0:1)-(y.st.k==="nieuw"?0:1)||(lastAt(y.s)>lastAt(x.s)?1:-1));
+  const pend=pendingTicks().length;
+  $("#contCount").textContent=(cont.length?tx(cont.length===1?"1 show":"{n} shows",{n:cont.length}):"")+(pend?" · "+tx(pend===1?"1 episode going to Trakt…":"{n} episodes going to Trakt…",{n:pend}):"");
+  const pcard=({s,st})=>{const pct=st.ae?Math.round(st.u/st.ae*100):0;const pv=firstWhere(s.id);
+    const old=st.k==="gestopt"||st.k==="achter";
+    const show="https://app.trakt.tv/shows/"+encodeURIComponent(s.sl);
+    const check='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+    const btn=st.nse
+      ?'<button class="tick" type="button" data-tick="'+s.id+':'+st.nse[0]+':'+st.nse[1]+'" aria-label="'+esc(tx("Mark {show} {ep} as watched",{show:s.t,ep:st.next}))+'">'+check+esc(st.next)+'</button>'
+      :'<a class="tick ghost" href="'+show+'" target="_blank" rel="noopener" title="'+esc(tx("Skipped episode: check it off in Trakt"))+'">'+tx("In Trakt")+'</a>';
+    return '<div class="pcard'+(old?' old':'')+'"><div class="pwrap"><a class="pwrap" href="'+show+'" target="_blank" rel="noopener" aria-label="'+esc(tx("{show} on Trakt",{show:s.t}))+'">'+poster(s,112,168)+(st.n?'<span class="badge'+(st.k==="nieuw"?"":" dim")+'">+'+st.n+'</span>':'')+(old?'<span class="oldtag">'+tx("Not watched in a while")+'</span>':'')+'<span class="bar"><i style="width:'+pct+'%"></i></span></a>'+('<button class="pmore" type="button" data-eps="'+s.id+'" aria-label="'+esc(tx("More for {show}: previously on, episodes, pause",{show:s.t}))+'">&#8943;</button>')+'</div><h3 class="clamp2">'+esc(s.t)+'</h3><span class="meta one">'+(pv?esc(pv):tx("Not streaming"))+'</span>'+btn+'</div>';};
+  $("#contList").innerHTML=cont.map(pcard).join("")||'<div class="empty-card" style="flex:1">'+tx("Nothing to keep watching right now. Check off an episode with Watched on any show, and it appears here.")+'</div>';
+  $("#pausedBtn").hidden=!paused.length;$("#pausedBtn").textContent=paused.length?(UI.showPaused?tx("Hide paused"):tx("Paused ({n})",{n:paused.length})):"";
+  $("#pausedList").hidden=!(paused.length&&UI.showPaused);$("#pausedList").innerHTML=UI.showPaused?paused.map(pcard).join(""):"";
+  renderSoon();
+
+  // keuze
+  const R=getRec();const key=who==="s"?"S":who.toUpperCase();
+  let rows=R.rows.filter(r=>!S.skip[who].has(r.c.id)&&timeOk(r.c.id,UI.tTime)&&moodOk(r.c,UI.tMood));
+  rows=diversify(rows,key);
+  const n=rows.length;
+  if(!n){$("#heroWrap").innerHTML='<div class="empty-card">'+(C.length?tx("Nothing found with these choices. Change something under Filters."):tx("No recommendations yet. Rate a few shows you've watched under Us, and refresh."))+'</div>';$("#alts").innerHTML="";$("#altHead").hidden=true;return;}
+  const start=(UI.tPage*3)%n;
+  let set=[0,1,2].map(i=>rows[(start+i)%n]).filter((r,i,a)=>r&&a.indexOf(r)===i);
+  if(UI.tSel){const sel=rows.find(r=>r.c.id===UI.tSel);if(sel){set=[sel].concat(set.filter(r=>r!==sel)).slice(0,3);}}
+  const h=set[0],c=h.c,o=h[key];
+  $("#heroWrap").innerHTML='<article class="hero"><div class="top">'+traktPoster(c,poster(c,132,198))+'<div class="info"><span class="kicker">'+(who==="s"?tx("For the two of you"):esc(tx("For {name}",{name:S.names[who]})))+'</span><h3>'+esc(c.t)+'</h3><div class="meta num">'+cardMeta(c)+'</div><div class="pvs">'+pvHtml(c.id)+'</div><p class="why">'+esc(reason(who,o))+'</p></div></div>'+
+    '<p class="desc clamp3">'+esc(c.o)+'</p>'+scoreHtml(h,who)+
+    '<div class="actions">'+trailerLink(c,"btn primary")+watchBtn(c,"btn wlb")+epsBtn(c,"btn")+moreBtn(c,who,"btn iconly",true)+'</div></article>';
+  $("#altHead").hidden=set.length<2;
+  $("#alts").innerHTML=set.slice(1).map(r=>{const c=r.c;return '<button class="alt" type="button" data-sel="'+c.id+'" aria-label="'+esc(tx("Make {show} the pick",{show:c.t}))+'">'+poster(c,64,96)+'<span class="info"><h3>'+esc(c.t)+'</h3><span class="meta num">'+cardMeta(c)+'</span><span class="pvs">'+pvHtml(c.id)+'</span><span class="why clamp2">'+esc(reason(who,r[key]))+'</span></span></button>';}).join("");
+}
+
+/* ---------- smaak ---------- */
+function renderTaste(){
+  if(!W.length)return;
+  const nm=S.names;const both=W.filter(s=>S.r.a[s.id]>=0&&S.r.b[s.id]>=0);
+  const agree=both.filter(s=>Math.abs(S.r.a[s.id]-S.r.b[s.id])<=1).length;
+  const avg=p=>{const v=W.map(s=>S.r[p][s.id]).filter(x=>x>=0);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+  const aa=avg("a"),ab=avg("b");
+  $("#kpis").innerHTML='<div class="kpi"><b class="num">'+both.length+'</b><span>'+tx("rated by both")+'</span></div>'+
+    '<div class="kpi"><b class="num">'+(both.length?Math.round(agree/both.length*100)+"%":"–")+'</b><span>'+tx("agree (max. 1 point apart)")+'</span></div>'+
+    '<div class="kpi"><b class="num pair"><span class="pa">'+(aa===null?"–":fmt1(aa))+'</span> · <span class="pb">'+(ab===null?"–":fmt1(ab))+'</span></b><span>'+tx("average score")+'</span></div>';
+  $("#kpiNote").textContent=both.length<5?tx("Rate a few shows together to see something meaningful here."):"";
+  getRec();
+  let acc="";
+  for(const p of["a","b"]){const t=MD&&MD.tuned[p];
+    if(!t||t.hit==null){acc+='<div class="accrow"><b>'+esc(nm[p])+'</b><span class="empty">'+tx("Not enough scores to measure yet.")+'</span></div>';continue;}
+    let dots='<span class="dots15 '+p+'" aria-hidden="true">';for(let i=0;i<15;i++)dots+='<i class="'+(i<t.hit?"on":"")+'"></i>';dots+='</span>';
+    acc+='<div class="accrow"><span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>'+esc(nm[p])+'</b>'+dots+'<b class="num">'+tx("{n}/15 right",{n:t.hit})+'</b></span></div>';}
+  $("#acc").innerHTML=acc+'<p class="small muted">'+tx("Of the 15 shows the app rates highest, how many actually got a 3 or 4. Guessing would give about {n}.",{n:Math.round(((MD&&MD.tuned.a&&MD.tuned.a.base)||0.4)*15)})+'</p>';
+  const pairLi=s=>'<li><span>'+esc(s.t)+'</span><span class="pair num"><span class="pa">'+S.r.a[s.id]+'</span> · <span class="pb">'+S.r.b[s.id]+'</span></span></li>';
+  const fans=both.filter(s=>S.r.a[s.id]>=3&&S.r.b[s.id]>=3).sort((x,y)=>(S.r.b[y.id]+S.r.a[y.id])-(S.r.b[x.id]+S.r.a[x.id])).slice(0,8);
+  $("#bothFan").innerHTML=fans.length?fans.map(pairLi).join(""):'<li class="empty">'+tx("No shows you both gave a 3 or 4 yet.")+'</li>';
+  const dis=both.filter(s=>Math.abs(S.r.a[s.id]-S.r.b[s.id])>=2).sort((x,y)=>Math.abs(S.r.a[y.id]-S.r.b[y.id])-Math.abs(S.r.a[x.id]-S.r.b[x.id])).slice(0,8);
+  $("#disagree").innerHTML=dis.length?dis.map(pairLi).join(""):'<li class="empty">'+tx("No shows with 2 or more points difference yet.")+'</li>';
+  const g={};
+  for(const s of W)for(const gg of s.g){for(const p of["a","b"]){const v=S.r[p][s.id];if(v>=0){g[gg]=g[gg]||{a:[],b:[]};g[gg][p].push(v);}}}
+  const rows=Object.entries(g).filter(([k,v])=>v.a.length+v.b.length>=3).map(([k,v])=>({k,a:v.a.length?v.a.reduce((x,y)=>x+y,0)/v.a.length:null,b:v.b.length?v.b.reduce((x,y)=>x+y,0)/v.b.length:null,na:v.a.length,nb:v.b.length}))
+    .sort((x,y)=>((y.a??0)+(y.b??0))-((x.a??0)+(x.b??0))).slice(0,12);
+  const bar=(cls,v)=>'<div class="gbar '+cls+'"><div class="track"><i style="width:'+(v===null?0:v/4*100)+'%"></i></div><em class="num">'+(v===null?"–":fmt1(v))+'</em></div>';
+  $("#genres").innerHTML=rows.length?('<div class="axis"><span></span><div><span>0</span><span>2</span><span>4</span></div></div>'+rows.map(r=>'<div class="grow"><span class="gname">'+(GN[r.k]||r.k)+'</span><div class="gbars" title="'+esc(nm.a)+': '+r.na+' · '+esc(nm.b)+': '+r.nb+'">'+bar("a",r.a)+bar("b",r.b)+'</div></div>').join("")):'<p class="empty">'+tx("Once you rate a few shows, you'll see who likes what per genre here.")+'</p>';
+}
+/* ---------- samen kiezen: allebei ja of nee, matches bovenaan ---------- */
+const SW={me:lsGet("totc.me","a"),votes:new Map(),deck:[],i:0};
+const SW_DAYS=14;
+function swFresh(x){return x&&Date.now()-(x.at||0)<SW_DAYS*864e5;}
+function swVoteOf(p,id){const x=SW.votes.get(p+"_"+id);return swFresh(x)?x.v:null;}
+function swMatches(){const out=[];for(const [k,x] of SW.votes){if(x.p!=="a"||x.v!==1||!swFresh(x))continue;if(swVoteOf("b",x.id)===1){const c=byId.get(x.id)||C.find(q=>q.id===x.id);if(c&&!W.some(w=>w.id===x.id))out.push({c,at:Math.max(x.at,SW.votes.get("b_"+x.id).at)});}}
+  return out.sort((a,b)=>b.at-a.at).map(x=>x.c);}
+function renderMatches(){
+  const m=swMatches();const n=$("#swBtn");
+  if(n){n.classList.toggle("has",m.length>0);$("#swSub").textContent=m.length?tx(m.length===1?"1 match below":"{n} matches below",{n:m.length}):tx("Both say yes and it's a match");}
+  $("#swMatches").innerHTML=m.length?'<p class="swmatch-lab">'+tx("You both said yes to:")+'</p><div class="swmatch">'+m.slice(0,8).map(c=>'<button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button>').join("")+'</div>':"";
+}
+function swBuild(){
+  const R=getRec();let rows=R.rows.filter(r=>!S.skip.s.has(r.c.id)&&!S.skip[SW.me].has(r.c.id));
+  rows=diversify(rows,"S");
+  // first what the other person already liked, then the rest
+  const other=SW.me==="a"?"b":"a";
+  const todo=rows.filter(r=>swVoteOf(SW.me,r.c.id)===null);
+  const liked=todo.filter(r=>swVoteOf(other,r.c.id)===1),rest=todo.filter(r=>swVoteOf(other,r.c.id)!==1);
+  SW.deck=liked.concat(rest).slice(0,30).map(r=>r.c);SW.i=0;
+}
+function swOpen(){SW.me=QR.me;swBuild();$("#sw").hidden=false;document.body.style.overflow="hidden";swRender();}
+function swClose(){$("#sw").hidden=true;document.body.style.overflow="";renderMatches();}
+function swRender(soft){
+  for(const b of document.querySelectorAll("#swMe button")){b.setAttribute("aria-pressed",b.dataset.swp===SW.me);b.textContent=S.names[b.dataset.swp];}
+  if(soft)return;
+  const left=SW.deck.length-SW.i;const other=SW.me==="a"?"b":"a";
+  $("#swProg").textContent=left>0?tx("{i} of {n}",{i:SW.i+1,n:SW.deck.length}):"";
+  if(left<=0){const m=swMatches();
+    $("#swMain").innerHTML='<div class="swdone"><h2 id="swTitle">'+esc(tx("Done, {name}!",{name:S.names[SW.me]}))+'</h2><p class="muted">'+(m.length?tx("Your matches are on Tonight, under Our pick."):esc(tx("No match yet. Let {name} pick too.",{name:S.names[other]})))+'</p>'+
+      (m.length?'<div class="swmatch" style="justify-content:center;flex-wrap:wrap">'+m.slice(0,6).map(c=>'<button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button>').join("")+'</div>':'')+'</div>';
+    $("#swBtns").innerHTML='<div class="wide"><button type="button" data-swp="'+other+'">'+esc(tx("Now {name}",{name:S.names[other]}))+'</button><button type="button" id="swReset">'+tx("Start over")+'</button></div>';return;}
+  const c=SW.deck[SW.i];const u=posterUrl(c.id);const otherYes=swVoteOf(other,c.id)===1;
+  $("#swMain").innerHTML='<div class="swcard" id="swCard">'+(u?'<img class="poster" src="'+u+'" alt="" draggable="false">':'')+'<h2 id="swTitle">'+esc(c.t)+'</h2><div class="meta num">'+cardMeta(c)+'</div><div class="pvs">'+pvHtml(c.id)+'</div><p class="desc clamp3">'+esc(c.o||"")+'</p>'+
+    (otherYes?'<span class="badge2">'+esc(tx("{name} wants this one",{name:S.names[other]}))+'</span>':'')+trailerLink(c)+'</div>';
+  $("#swBtns").innerHTML='<button type="button" data-swv="0" aria-label="'+tx("No")+'">'+tx("No")+'</button><button type="button" class="yes" data-swv="1" aria-label="'+tx("Yes")+'">'+tx("Yes!")+'</button>';
+}
+async function swVote(v){
+  const c=SW.deck[SW.i];if(!c)return;const p=SW.me,other=p==="a"?"b":"a";
+  const d={p,id:c.id,v,at:Date.now()};SW.votes.set(p+"_"+c.id,d);
+  const card=$("#swCard");if(card){card.style.transform="translateX("+(v?120:-120)+"%) rotate("+(v?8:-8)+"deg)";card.style.opacity="0";}
+  if(v===1&&swVoteOf(other,c.id)===1)toast(esc(tx("Match! You both want to watch {show}",{show:c.t})));
+  const ref=db.collection("swipe").doc(p+"_"+c.id);queue(ref.path,()=>ref.set(d));
+  setTimeout(()=>{SW.i++;swRender();},180);
+}
+async function swReset(){const p=SW.me;for(const [k,x] of [...SW.votes]){if(x.p!==p)continue;SW.votes.delete(k);const ref=db.collection("swipe").doc(k);queue(ref.path,()=>ref.delete());}swBuild();swRender();}
+/* swipe with a finger */
+(function(){let x0=null,dx=0;const M=()=>$("#swMain");
+  document.addEventListener("pointerdown",e=>{if($("#sw").hidden||!e.target.closest("#swCard"))return;x0=e.clientX;dx=0;});
+  document.addEventListener("pointermove",e=>{if(x0===null)return;dx=e.clientX-x0;const c=$("#swCard");if(c){c.style.transition="none";c.style.transform="translateX("+dx+"px) rotate("+dx/25+"deg)";}});
+  const end=()=>{if(x0===null)return;const c=$("#swCard");x0=null;if(c)c.style.transition="";
+    if(Math.abs(dx)>90)swVote(dx>0?1:0);else if(c)c.style.transform="";};
+  document.addEventListener("pointerup",end);document.addEventListener("pointercancel",end);})();
+document.addEventListener("keydown",e=>{if($("#sw").hidden)return;if(e.key==="Escape")swClose();else if(e.key==="ArrowRight")swVote(1);else if(e.key==="ArrowLeft")swVote(0);});
+/* ---------- ⋯ menu on a card ---------- */
+function openMore(id,p,hero){
+  const c=showById(id);if(!c)return;
+  const items=[];
+  if(hero)items.push('<button type="button" class="actitem" data-act="next">'+tx("Another pick")+'</button>');
+  items.push('<button type="button" class="actitem" data-act="skip" data-id="'+id+'" data-sp="'+p+'">'+(p==="s"?tx("Not interested"):esc(tx("Not interested for {name}",{name:S.names[p]})))+'</button>');
+  items.push('<a class="actitem" href="https://app.trakt.tv/shows/'+encodeURIComponent(c.sl)+'" target="_blank" rel="noopener">'+tx("Open on Trakt")+'</a>');
+  $("#actTitle").textContent=c.t;$("#actList").innerHTML=items.join("");
+  $("#actSheet").hidden=false;document.body.style.overflow="hidden";
+  const f=$("#actList .actitem");if(f)f.focus();
+}
+function closeMore(){$("#actSheet").hidden=true;document.body.style.overflow="";}
+/* ---------- binnenkort: wanneer komen gevolgde series terug ---------- */
+function locIso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function renderSoon(){
+  const today=locIso(new Date()),t0=new Date(today+"T00:00:00");
+  const best=s=>Math.max(S.r.a[s.id]??-1,S.r.b[s.id]??-1);
+  const items=[],wait=[];
+  for(const s of W){
+    if(s.st==="e"||s.st==="c")continue;const e=META[s.id]||{};if(e.st==="Ended"||e.st==="Canceled")continue;
+    const x=effEP(s.id);const last=(x&&x[4])||s.lw;
+    if(!(daysSince(last)<=400||best(s)>=3))continue;
+    const fr=FRESH.at>EPAT&&FRESH.items[s.id];const nx=fr?fr.nx:e.nx;
+    if(nx&&nx>=today){items.push({s,nx,nxe:e.nx===nx?e.nxe:null});continue;}
+    if(!nx&&statusOf(s).k==="bij")wait.push(s);
+  }
+  items.sort((a,b)=>a.nx<b.nx?-1:a.nx>b.nx?1:0);
+  const WD=I18N.days;
+  const rows=items.slice(0,12).map(({s,nx,nxe})=>{
+    const d=new Date(nx+"T00:00:00"),n=Math.round((d-t0)/864e5);
+    const when=n===0?tx("today"):n===1?tx("tomorrow"):n<7?tx("in {n} days",{n}):n<60?tx("in {n} weeks",{n:Math.round(n/7)}):tx("in {n} months",{n:Math.round(n/30)});
+    const prem=nxe&&nxe[1]===1;
+    const what=prem?(nxe[0]===1?tx("Premiere"):tx("New season {n}",{n:nxe[0]})):nxe?tx("Episode {ep}",{ep:epCode(nxe)}):tx("New episode");
+    const pv=firstWhere(s.id);
+    return '<a class="srow'+(prem?" prem":"")+'" href="https://app.trakt.tv/shows/'+encodeURIComponent(s.sl)+'" target="_blank" rel="noopener"><span class="sdate"><b>'+d.getDate()+'</b>'+WD[d.getDay()]+' '+MONTHS[d.getMonth()]+'</span>'+poster(s,40,60)+
+      '<span class="sinfo"><b>'+esc(s.t)+'</b><span><span'+(prem?' class="tag"':'')+'>'+what+'</span> · '+when+(pv?' · '+esc(pv):'')+'</span></span></a>';});
+  let html=rows.join("");
+  if(wait.length)html+='<details class="soonwait"><summary>'+tx("Waiting for a new season, no date yet ({n})",{n:wait.length})+'</summary><p>'+wait.map(s=>esc(s.t)).join(" · ")+'</p></details>';
+  $("#soonList").innerHTML=html;$("#soonHead").hidden=!html;
+  $("#soonCount").textContent=items.length?tx(items.length===1?"1 show with a date":"{n} shows with a date",{n:items.length}):"";
+}
+/* ---------- watch time (from the watch history per month) ---------- */
+let MSEL=null;
+function renderStats(){
+  const P=$("#statPanel");if(!MON||!Object.keys(MON).length){P.hidden=true;return;}P.hidden=false;
+  const rt=id=>(META[id]&&(META[id].rt||META[id].trt))||45;
+  const now=new Date(),Y=String(now.getFullYear()),PY=String(now.getFullYear()-1);
+  const months=[];for(let i=11;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));}
+  const agg=k=>{const b=MON[k]||{};let m=0,n=0;for(const id in b){m+=b[id]*rt(id);n+=b[id];}return {m,n};};
+  let yM=0,yN=0,pM=0,tM=0;const per={},gen={};
+  for(const k in MON){const b=MON[k];for(const id in b){const v=b[id]*rt(id);tM+=v;
+    if(k.startsWith(Y)){yM+=v;yN+=b[id];per[id]=(per[id]||0)+v;const s=byId.get(+id);for(const g of (s&&s.g)||[])gen[g]=(gen[g]||0)+v;}
+    else if(k.startsWith(PY))pM+=v;}}
+  const h=m=>Math.round(m/60);
+  const wk=Math.max(1,(now-new Date(now.getFullYear(),0,1))/6048e5);
+  const HU=tx("h");
+  $("#statKpis").innerHTML='<div class="kpi"><b class="num">'+h(yM)+' '+HU+'</b><span>'+tx("watched in {y}",{y:Y})+'</span></div>'+
+    '<div class="kpi"><b class="num">'+yN+'</b><span>'+tx("episodes in {y}",{y:Y})+'</span></div>'+
+    '<div class="kpi"><b class="num">'+fmt1(yM/60/wk)+' '+HU+'</b><span>'+tx("per week on average")+'</span></div>'+
+    (pM?'<div class="kpi"><b class="num">'+h(pM)+' '+HU+'</b><span>'+tx("all of {y}",{y:PY})+'</span></div>':'');
+  const vals=months.map(k=>({k,...agg(k)}));const mx=Math.max(1,...vals.map(v=>v.m));const top=vals.reduce((a,b)=>b.m>a.m?b:a,vals[0]);
+  if(!MSEL||!months.includes(MSEL))MSEL=months[11];
+  const lab=k=>{const [y,m]=k.split("-");return MONTHS[+m-1]+" "+y;};
+  $("#mChart").innerHTML=vals.map(v=>'<button type="button" data-mon="'+v.k+'" aria-pressed="'+(v.k===MSEL)+'"'+(v===top&&v.m?' class="top"':'')+' aria-label="'+esc(tx("{month}: {h} hours, {n} episodes",{month:lab(v.k),h:h(v.m),n:v.n}))+'"><em>'+h(v.m)+'</em><i style="height:'+(v.m/mx*100).toFixed(1)+'%"></i></button>').join("");
+  $("#mLabels").innerHTML=vals.map(v=>'<span>'+MONTHS[+v.k.slice(5)-1].slice(0,3)+'</span>').join("");
+  const sv=vals.find(v=>v.k===MSEL);const b=MON[MSEL]||{};
+  const tops=Object.entries(b).map(([id,n])=>({id,n,m:n*rt(id)})).sort((a,c)=>c.m-a.m).slice(0,3).map(x=>{const s=byId.get(+x.id);return s?esc(s.t)+" ("+x.n+")":null;}).filter(Boolean);
+  $("#mNote").innerHTML='<b>'+lab(MSEL)+'</b>: '+tx(sv.n===1?"{h} hours, 1 episode":"{h} hours, {n} episodes",{h:h(sv.m),n:sv.n})+(tops.length?' · '+tops.join(", "):'');
+  const tl=Object.entries(per).map(([id,m])=>({s:byId.get(+id),m})).filter(x=>x.s).sort((a,c)=>c.m-a.m).slice(0,6);
+  $("#topYear").innerHTML=tl.length?tl.map(x=>'<li><span>'+esc(x.s.t)+'</span><span class="num">'+(x.m<60?Math.round(x.m)+' min':h(x.m)+' '+HU)+'</span></li>').join(""):'<li class="empty">'+tx("Nothing watched this year yet.")+'</li>';
+  const gl=Object.entries(gen).sort((a,c)=>c[1]-a[1]).slice(0,6);
+  $("#genTime").innerHTML=gl.length?gl.map(([g,m])=>'<li><span>'+(GN[g]||g)+'</span><span class="num">'+Math.round(m/yM*100)+'%</span></li>').join(""):'<li class="empty">'+tx("No genres yet.")+'</li>';
+}
+function renderEmpty(){const e=$("#emptyState");if(!e)return;e.hidden=W.length>0;document.body.classList.toggle("nodata",!W.length);
+  if(!W.length)e.innerHTML='<h2>'+tx("Nothing here yet")+'</h2><p class="muted">'+tx("Two on the Couch builds everything from what you've watched on Trakt. Link Trakt in the settings and refresh, or find a show under Discover and check off an episode.")+'</p>'+
+    '<div class="actions"><button class="btn primary" type="button" id="emGear">'+tx("Open settings")+'</button><button class="btn" type="button" data-tabgo="find">'+tx("Discover shows")+'</button></div>';}
+function renderAll(){renderEmpty();renderNames();renderHead();renderTonight();renderRate();renderRecs();renderTaste();renderStats();renderMatches();}
+function renderServices(){renderTonight();}
+
+/* ---------- snel beoordelen ---------- */
+const QR={me:lsGet("totc.me","a"),queue:[],i:0,done:0};
+function qrBuild(){QR.queue=W.filter(s=>!(s.id in S.r[QR.me])).map(s=>s.id);QR.i=0;QR.done=0;}
+function qrRender(){
+  for(const b of document.querySelectorAll("#qMe button"))b.setAttribute("aria-pressed",b.dataset.p===QR.me);
+  const left=QR.queue.length-QR.i;
+  $("#qProg").textContent=left>0?tx("{i} of {n}",{i:QR.i+1,n:QR.queue.length}):"";
+  if(left<=0){const other=QR.me==="a"?"b":"a";const otherLeft=W.filter(s=>!(s.id in S.r[other])).length;
+    $("#qMain").innerHTML='<h2 id="qTitle">'+tx("Done!")+'</h2><p class="muted">'+esc(tx(QR.done?"{name} has rated everything ({n} new).":"{name} has rated everything.",{name:S.names[QR.me],n:QR.done}))+'</p>';
+    $("#qBtns").innerHTML='<div class="wide"><button type="button" id="qDone">'+tx("Close")+'</button>'+(otherLeft?'<button type="button" id="qOther">'+esc(tx("Now {name}",{name:S.names[other]}))+' ('+otherLeft+')</button>':'<button type="button" id="qDone2">'+tx("Go to Tonight")+'</button>')+'</div>';return;}
+  const s=byId.get(QR.queue[QR.i]);const st=statusOf(s);const u=posterUrl(s.id);
+  $("#qMain").innerHTML=(u?'<img class="poster" src="'+u+'" alt="">':'')+'<h2 id="qTitle">'+esc(s.t)+'</h2><div class="meta">'+[s.y,esc(s.n),esc(st.l)].filter(Boolean).join(" · ")+'</div><div class="muted">'+esc(tx("What did {name} think?",{name:S.names[QR.me]}))+'</div>';
+  let h="";for(let v=0;v<5;v++)h+='<button type="button" data-qv="'+v+'">'+v+'<small>'+LBL[v]+'</small></button>';
+  h+='<div class="wide"><button type="button" data-qv="-1">'+tx("Didn't watch")+'</button><button type="button" data-qv="skip">'+tx("Later")+'</button></div>';
+  $("#qBtns").innerHTML=h;
+}
+function qrOpen(){qrBuild();$("#qr").hidden=false;document.body.style.overflow="hidden";qrRender();}
+function qrClose(){$("#qr").hidden=true;document.body.style.overflow="";renderRate();}
+
+/* ---------- events ---------- */
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.closest(".pick")){setScore(b.dataset.p,+b.dataset.id,+b.dataset.v);
+    if(b.closest("#finPicks")){renderFinPicks();if(FIN&&S.r.a[FIN.id]>=0&&S.r.b[FIN.id]>=0)setTimeout(closeFinale,700);}return}
+  if(b.dataset.tick){const [sid,se,ep]=b.dataset.tick.split(":").map(Number);b.disabled=true;addTick(sid,se,ep);return}
+  if(b.dataset.undo){undoTick(b.dataset.undo);return}
+  if(b.dataset.open){const id=+b.dataset.open;OPEN.has(id)?OPEN.delete(id):OPEN.add(id);renderRate();return}
+  if(b.dataset.mon){MSEL=b.dataset.mon;renderStats();return}
+  if(b.dataset.more){openMore(+b.dataset.more,b.dataset.mp,!!b.dataset.hero);return}
+  if(b.dataset.act==="next"){closeMore();UI.tPage++;UI.tSel=null;renderTonight();return}
+  if(b.dataset.act==="skip"){closeMore();toggleSkip(b.dataset.sp,+b.dataset.id);{const c=showById(+b.dataset.id);toast(esc(tx("{show} hidden",{show:c?c.t:""})),'<button class="linkbtn" type="button" data-skip="'+b.dataset.id+'" data-sp="'+b.dataset.sp+'">'+tx("Undo")+'</button>');}return}
+  if(b.id==="actClose"){closeMore();return}
+  if(b.dataset.pause){togglePause(+b.dataset.pause);return}
+  if(b.id==="pausedBtn"){UI.showPaused=!UI.showPaused;renderTonight();return}
+  if(b.id==="finClose"){closeFinale();return}
+  if(b.id==="swBtn"){swOpen();return}
+  if(b.id==="swClose"||b.dataset.swclose){swClose();return}
+  if(b.dataset.swp){SW.me=b.dataset.swp;QR.me=SW.me;lsSet("totc.me",SW.me);swBuild();swRender();return}
+  if(b.dataset.swv!==undefined){swVote(+b.dataset.swv);return}
+  if(b.id==="swReset"){swReset();return}
+  if(b.dataset.swsel){swClose();setTab("tonight");UI.tSel=+b.dataset.swsel;renderTonight();window.scrollTo({top:$("#heroWrap").getBoundingClientRect().top+scrollY-90,behavior:"smooth"});return}
+  if(b.dataset.eps){openEps(+b.dataset.eps);return}
+  if(b.dataset.epsS){EPS.S=+b.dataset.epsS;renderEps();return}
+  if(b.dataset.epmark){const [s,e]=b.dataset.epmark.split(":").map(Number);markUpTo(s,e);return}
+  if(b.dataset.undos){undoTicks(b.dataset.undos.split(","));return}
+  if(b.dataset.wl){toggleWatch(+b.dataset.wl);return}
+  if(b.dataset.fm){$("#findQ").value="";runFind("",b.dataset.fm);return}
+  if(b.dataset.fq!==undefined){$("#findQ").value=b.dataset.fq;runFind(b.dataset.fq);return}
+  if(b.dataset.skip){toggleSkip(b.dataset.sp||UI.who,+b.dataset.skip);return}
+  if(b.dataset.sel){UI.tSel=+b.dataset.sel;renderTonight();window.scrollTo({top:$("#heroWrap").getBoundingClientRect().top+scrollY-90,behavior:"smooth"});return}
+  if(b.id==="unhide"){const p=UI.who;[...S.skip[p]].forEach(id=>toggleSkip(p,id));return}
+  if(b.dataset.f){UI.filter=b.dataset.f;UI.rateN=30;document.querySelectorAll("#rFilter button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderRate();return}
+  if(b.closest("#rWho")){UI.who=b.dataset.p;UI.recN=12;renderRecs();return}
+  if(b.closest("#tWho")){UI.tWho=b.dataset.p;UI.tPage=0;UI.tSel=null;lsSet("totc.tWho",UI.tWho);renderTonight();return}
+  if(b.id==="fBtn"){UI.fOpen=!UI.fOpen;renderTonight();return}
+  if(b.closest("#tTime")){UI.tTime=+b.dataset.t;UI.tPage=0;UI.tSel=null;lsSet("totc.tTime",String(UI.tTime));renderTonight();return}
+  if(b.dataset.mood){UI.tMood=b.dataset.mood;UI.tPage=0;UI.tSel=null;lsSet("totc.tMood",UI.tMood);renderTonight();return}
+  if(b.dataset.svc){const cur=new Set(S.services||[]);cur.has(b.dataset.svc)?cur.delete(b.dataset.svc):cur.add(b.dataset.svc);S.services=[...cur];UI.tSel=null;saveServices();return}
+  if(b.id==="tMore"||b.id==="tNext"){UI.tPage++;UI.tSel=null;renderTonight();return}
+  if(b.getAttribute("role")==="tab"){setTab(b.getAttribute("aria-controls"));return}
+  if(b.id==="rateMore"){UI.rateN+=30;renderRate();return}
+  if(b.id==="recMore"){UI.recN+=12;renderRecs();return}
+  if(b.id==="quickBtn"){qrOpen();return}
+  if(b.id==="qClose"||b.id==="qDone"){qrClose();return}
+  if(b.id==="qDone2"){qrClose();setTab("tonight");return}
+  if(b.id==="qOther"){QR.me=QR.me==="a"?"b":"a";lsSet("totc.me",QR.me);qrBuild();qrRender();return}
+  if(b.closest("#qMe")){QR.me=b.dataset.p;lsSet("totc.me",QR.me);qrBuild();qrRender();return}
+  if(b.dataset.qv!==undefined){const id=QR.queue[QR.i];if(b.dataset.qv!=="skip"){setScore(QR.me,id,+b.dataset.qv);QR.done++;}QR.i++;qrRender();return}
+  if(b.id==="emGear"){$("#gear").click();window.scrollTo({top:0});return}
+  if(b.dataset.tabgo){setTab(b.dataset.tabgo);return}
+  if(b.id==="gear"){const s=$("#settings");s.hidden=!s.hidden;b.setAttribute("aria-expanded",!s.hidden);$("#inA").value=S.names.a;$("#inB").value=S.names.b;return}
+});
+document.addEventListener("keydown",e=>{if(!$("#qr").hidden){if(e.key==="Escape")qrClose();else if(/^[0-4]$/.test(e.key)){const b=document.querySelector('[data-qv="'+e.key+'"]');if(b)b.click();}}});
+$("#tAll").addEventListener("change",e=>{UI.tAll=e.target.checked;UI.tPage=0;UI.tSel=null;renderTonight();});
+$("#recMine").addEventListener("change",e=>{UI.recMine=e.target.checked;renderRecs();});
+$("#namesForm").addEventListener("submit",e=>{e.preventDefault();
+  
+  const a=$("#inA").value.trim()||tx("Partner 1"),b=$("#inB").value.trim()||tx("Partner 2");S.names={a,b};lsSet("totc.nameA",a);lsSet("totc.nameB",b);renderAll();showSave(tx("Saved"));
+});
+let qt;$("#q").addEventListener("input",e=>{clearTimeout(qt);qt=setTimeout(()=>{UI.q=e.target.value;UI.rateN=30;renderRate();},150)});
+/* ---------- Ontdek: zoeken in heel Trakt ---------- */
+const FIND=new Map();let FINDRES=[],FINDQ=null,findSeq=0;const NLTXT=new Map();
+async function traktGet(path,auth){const h=auth&&window.SAApp.authHeaders?await window.SAApp.authHeaders():TRAKT_HDR;const r=await fetch("https://api.trakt.tv"+path,{headers:h});if(!r.ok)throw new Error(tx("Trakt error {code}",{code:r.status}));return r.json();}
+function findObj(s){const id=s.ids.trakt;const known=byId.get(id)||C.find(x=>x.id===id);
+  const o={id,sl:s.ids.slug,t:s.title,y:s.year,g:s.genres||[],n:s.network||"",r:s.rating||0,v:s.votes||0,ae:s.aired_episodes||0,st:(s.status||"")[0],
+    o:s.overview||"",tr:s.trailer||"",pp:((s.images&&s.images.poster)||[])[0]||"",wl:known?known.wl:0,known};
+  FIND.set(id,o);return o;}
+let FINDMODE="pop";
+function setFindMode(m){FINDMODE=m;for(const x of document.querySelectorAll("#findMode button"))x.setAttribute("aria-pressed",x.dataset.fm===m&&!FINDQ);}
+async function runFind(q,mode){
+  q=(q||"").trim();FINDQ=q;if(mode)FINDMODE=mode;setFindMode(FINDMODE);const seq=++findSeq;
+  const wlMode=!q&&FINDMODE==="wl";
+  $("#findNote").textContent=q?tx("Searching…"):(wlMode?tx("Loading watchlist…"):tx("Loading what's trending on Trakt…"));
+  try{
+    let shows;
+    if(q)shows=(await traktGet("/search/show?query="+encodeURIComponent(q)+"&extended=full,images&limit=15")).map(x=>x.show);
+    else if(wlMode){
+      // Trakt watchlist + what was just added and is still on its way to Trakt
+      const list=(await traktGet("/users/me/watchlist/shows?extended=full,images&limit=500&nocache="+Date.now(),true)).map(x=>x.show);
+      const have=new Set(list.map(s=>s.ids.trakt));
+      for(const w of S.wl.values())if(w.status==="wacht"&&!have.has(w.sid)){try{list.unshift(await traktGet("/shows/"+w.sid+"?extended=full,images"));}catch(e){}}
+      shows=list.filter(s=>{const w=S.wl.get(s.ids.trakt);return !(w&&(w.status==="verwijder"||w.status==="weg"));});
+      for(const s of shows){const k=C.find(x=>x.id===s.ids.trakt);if(k)k.wl=1;}
+    }
+    else shows=(await traktGet("/shows/trending?extended=full,images&limit=20")).map(x=>x.show);
+    if(seq!==findSeq)return;
+    FINDRES=(shows||[]).map(findObj);
+    if(wlMode)FINDRES.forEach(o=>o.wl=1);
+    $("#findNote").textContent=q?(FINDRES.length?tx(FINDRES.length===1?"1 result for \u201c{q}\u201d":"{n} results for \u201c{q}\u201d",{n:FINDRES.length,q}):tx("Nothing found for \u201c{q}\u201d. Try the English title.",{q}))
+      :wlMode?(FINDRES.length?tx("{n} shows on your watchlist.",{n:FINDRES.length}):tx("Your watchlist is empty. Add shows with the Watchlist button.")):tx("Trending on Trakt. Search by title above.");
+    renderFind();
+    if(I18N.lang!=="en")await Promise.all(FINDRES.map(async o=>{if(NLTXT.has(o.id))return;try{const t=await traktGet("/shows/"+o.id+"/translations/"+I18N.lang);const nl=(t||[]).find(x=>x.overview);NLTXT.set(o.id,nl?nl.overview:"");}catch(e){NLTXT.set(o.id,"");}}));
+    if(seq===findSeq)renderFind();
+  }catch(e){if(seq===findSeq){$("#findNote").textContent=tx("Couldn't load right now ({why}). Try again in a moment.",{why:e.message});}}
+}
+function findState(o){
+  const k=o.known;
+  if(k&&byId.get(o.id)){const a=S.r.a[o.id],b=S.r.b[o.id];const sc=p=>S.r[p][o.id]>=0?S.r[p][o.id]:(S.r[p][o.id]===-1?tx("didn't watch"):"–");
+    return '<span class="fstate seen">'+tx("Already watched")+' · '+esc(S.names.a)+' '+sc("a")+' · '+esc(S.names.b)+' '+sc("b")+'</span>';}
+  if(k){const R=getRec();const rows=diversify(R.rows.filter(r=>!S.skip.s.has(r.c.id)),"S");const i=rows.findIndex(r=>r.c.id===o.id);
+    return '<span class="fstate">'+(i>=0?tx("In your recommendations · #{n} together",{n:i+1}):tx("Already in the app"))+'</span>';}
+  return "";
+}
+function renderFind(){
+  const L=$("#findList");if(!L)return;
+  if(FINDQ===null){runFind("");return;}
+  L.innerHTML=FINDRES.map(o=>{
+    const img=o.pp?'<img class="poster" src="https://'+esc(o.pp)+'" alt="" width="76" height="114" style="width:76px;height:114px" loading="lazy" decoding="async">':'<span class="noposter"></span>';
+    const meta=[o.y,o.n,o.ae?tx("{n} eps",{n:o.ae}):"",o.r?"Trakt ★ "+fmt1(o.r):""].filter(Boolean).join(" · ");
+    const txt=NLTXT.get(o.id)||o.o;const yt=o.tr?o.tr.replace(/^http:/,"https:"):"https://www.youtube.com/results?search_query="+encodeURIComponent(o.t+" "+(o.y||"")+" trailer");
+    return '<article class="rcard find">'+traktPoster(o,img)+'<div class="info"><h3>'+esc(o.t)+'</h3><div class="meta num">'+esc(meta)+'</div>'+
+      (findState(o)?'<div>'+findState(o)+'</div>':'')+(onWl(o)&&(FINDQ||FINDMODE!=="wl")?'<div><span class="badge2">'+tx("On your watchlist")+'</span></div>':'')+
+      '<p class="desc clamp3">'+esc(txt)+'</p><div class="actions"><a class="link" href="'+esc(yt)+'" target="_blank" rel="noopener">'+PLAY+tx("Trailer")+'</a>'+watchBtn(o,"link wlb")+epsBtn(o)+'</div></div></article>';}).join("");
+}
+$("#epClose").addEventListener("click",closeEps);
+$("#actSheet").addEventListener("click",e=>{if(e.target.id==="actSheet")closeMore();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#actSheet").hidden)closeMore();});
+$("#finSheet").addEventListener("click",e=>{if(e.target.id==="finSheet")closeFinale();});
+$("#epSheet").addEventListener("click",e=>{if(e.target.id==="epSheet")closeEps();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#epSheet").hidden)closeEps();});
+$("#findForm").addEventListener("submit",e=>{e.preventDefault();$("#findQ").blur();runFind($("#findQ").value);});
+const TABS=["tonight","rate","recs","find"];
+function setTab(id){UI.tab=id;for(const t of document.querySelectorAll('[role="tab"]')){const on=t.getAttribute("aria-controls")===id;t.setAttribute("aria-selected",on);$("#"+t.getAttribute("aria-controls")).hidden=!on;}
+  lsSet("totc.tab",id);window.scrollTo({top:0});if(id==="find"&&FINDQ===null)runFind("");}
+const startTab=(location.hash||"").slice(1);
+{const lt=lsGet("totc.tab","tonight");setTab(TABS.includes(startTab)?startTab:(TABS.includes(lt)?lt:"tonight"));}
+
+fetch("shows.json").then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
+  unpack(d);HP=new Set(d.hp||[]);
+  $("#foot").innerHTML=esc(gen?tx("Data from Trakt, fetched {date}. Streaming services, runtimes and themes from TMDB. {w} watched shows, {c} candidates.",{date:dateNL(gen),w:W.length,c:C.length}):"")+'<span class="attrib">'+tx("This product uses the TMDB API but is not endorsed or certified by TMDB. Show data from Trakt.")+'</span>';
+  renderAll();
+}).catch(()=>{$("#rateList").innerHTML='<div class="note">'+tx("Couldn't load the list of shows. Restart the app.")+'</div>';});
+initDb();
+})();
