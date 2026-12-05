@@ -19,6 +19,9 @@
     "Amazon Prime Video with Ads": "Prime Video", "Disney Plus": "Disney+", "Apple TV Plus": "Apple TV+", "Apple TV": "Apple TV+",
     "HBO Max": "HBO Max", "Max": "HBO Max", "NPO Start": "NPO Start", "NPO Plus": "NPO Start", "Videoland": "Videoland",
     "SkyShowtime": "SkyShowtime", "Viaplay": "Viaplay", "Paramount Plus": "Paramount+", "Pathé Thuis": "Pathé Thuis"};
+  // plan variants ("Paramount Plus Premium", "Peacock Premium Plus", "Amazon Prime Video Free with Ads") to the service itself
+  const provBase = n => /^Paramount\s*(\+|Plus)/i.test(n) ? "Paramount+" : /^Peacock/i.test(n) ? "Peacock" : /^Amazon Prime Video/i.test(n) ? "Prime Video"
+    : /^Netflix/i.test(n) ? "Netflix" : /^Disney/i.test(n) ? "Disney+" : n;
   const STREAM = ["Netflix", "Prime Video", "Amazon", "Disney+", "Apple TV", "Hulu", "Paramount+", "Peacock", "Max", "HBO Max",
     "Videoland", "SkyShowtime", "Viaplay", "NPO Start"];
   const KW_STOP = new Set(["based on novel or book", "miniseries", "duringcreditsstinger", "woman director", "tv series"]);
@@ -108,6 +111,7 @@
       return t;
     }
     async function linked() { return !!(await io.get("totc.token")); }
+    async function whoami() { const {data} = await trakt("/users/settings", {auth: true}); return (data && data.user && data.user.ids && data.user.ids.slug) || null; }
     async function unlink() { await io.set("totc.token", null); }
 
     /* ---------- check-offs + watchlist to Trakt ---------- */
@@ -156,7 +160,7 @@
       for (const p of lst || []) {
         let n = p.provider_name || "";
         if (n.includes("Channel")) continue;
-        n = PROV_MAP[n] || n;
+        n = PROV_MAP[n] || provBase(n);
         if (!out.includes(n)) out.push(n);
       }
       return out;
@@ -425,7 +429,7 @@
       if (t && !t.overview && L.lang !== "en") { const en = await tmdb(`/tv/${tm}/season/${S}/episode/${E}?language=en-US`); if (en) { t.overview = en.overview; if (!t.name || /^(Aflevering|Episode) \d+$/.test(t.name)) t.name = en.name; } }
       return t ? {title: t.name || "", text: t.overview || "", date: t.air_date || ""} : null;
     }
-    return {deviceCode, pollDevice, token, linked, unlink, push, refresh, addShow, planUpcoming, notifyCheck, epsLeft, shorten, recap};
+    return {deviceCode, pollDevice, token, linked, unlink, whoami, push, refresh, addShow, planUpcoming, notifyCheck, epsLeft, shorten, recap};
   }
 
   const api = {make, CLIENT_ID};

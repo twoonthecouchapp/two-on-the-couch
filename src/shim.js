@@ -49,7 +49,7 @@ async function currentData() { if (!Dmem) Dmem = ls.get("totc.D") || JSON.parse(
 function saveData(D) { Dmem = D; ls.set("totc.D", D); }
 window.fetch = async (input, init) => {
   const u = typeof input === "string" ? input : (input && input.url) || "";
-  if (/(^|\/)shows\.json(\?|$)/.test(u)) return new Response(JSON.stringify(await currentData()), {status: 200, headers: {"Content-Type": "application/json"}});
+  if (/(^|\/)shows\.json(\?|$)/.test(u)) return new Response(JSON.stringify(couchView(await currentData())), {status: 200, headers: {"Content-Type": "application/json"}});
   if (/(^|\/)posters\.json(\?|$)/.test(u)) return new Response("{}", {status: 200, headers: {"Content-Type": "application/json"}});
   return realFetch(input, init);
 };
@@ -63,6 +63,9 @@ function localDb() {
     .map(p => ({id: p.split("/").pop(), data: () => all[p]}));
   const ref = path => ({path, id: path.split("/").pop(),
     set: async d => { all[path] = JSON.parse(JSON.stringify(d)); save(); },
+    merge: async d => { const cur = all[path] || {}; const x = JSON.parse(JSON.stringify(d));
+      for (const k in x) cur[k] = x[k] && typeof x[k] === "object" && !Array.isArray(x[k]) && cur[k] && typeof cur[k] === "object" ? {...cur[k], ...x[k]} : x[k];
+      all[path] = cur; save(); },
     delete: async () => { delete all[path]; save(); },
     onSnapshot(fn) { const run = () => fn({exists: path in all, data: () => all[path]}); subs.add(run); setTimeout(run, 0); return () => subs.delete(run); }});
   return {
@@ -100,6 +103,7 @@ function fireDb(hid) {
     const r = fdoc(fs, base + path);
     return {path, id: r.id,
       set: d => setDoc(r, d),
+      merge: d => setDoc(r, d, {merge: true}),
       delete: () => deleteDoc(r),
       onSnapshot: (fn, err) => fsnap(r, s => fn({exists: s.exists(), data: () => s.data()}), err)};
   };
@@ -190,6 +194,7 @@ async function runRefresh(full) {
     const fullNow = full || !ls.get("totc.fullAt") || Date.now() - ls.get("totc.fullAt") > 7 * 864e5;
     const s = await E.refresh(D, {ratings, full: fullNow, progress: m => setProgress(m)});
     saveData(D); ls.set("totc.refAt", Date.now()); if (fullNow) ls.set("totc.fullAt", Date.now());
+    await publishSeen();
     ls.set("totc.notAt", 0); // check again and plan notifications after a refresh
     await watchQueues(); for (const w of WL) if (w.status === "klaar") db.doc("watch/" + w.id).delete().catch(() => {});
     ls.set("totc.refMsg", (s.newWatched.length ? tx("Newly watched: {list}.", {list: s.newWatched.slice(0, 5).join(", ")}) + " " : "") + (s.newCands ? tx("{n} new recommendations.", {n: s.newCands}) : ""));
@@ -200,6 +205,58 @@ async function runRefresh(full) {
     setProgress(""); toastApp(e.code === "no_token" ? e.message : tx("Refresh failed: {why}", {why: e.message}));
   } finally { busy = false; }
 }
+/* ---------- separate Trakt accounts on one couch ----------
+   meta/couch   {sep}                         true = each partner has their own Trakt account
+   meta/seen_a, meta/seen_b {slug, at, w}     per partner: watched shows and how far ("S:E:date"), only show numbers
+   With sep on, a check-off stays open until both accounts have it (ticks/x.to = {traktUser: time}). */
+let couchReady = null;
+const sepOn = () => !!ls.get("totc.sep") && !!ls.get("totc.hh");
+const partnerSeat = () => { const hh = ls.get("totc.hh"); return hh && hh.seat === "b" ? "a" : "b"; };
+function watchCouch() {
+  if (couchReady) return couchReady;
+  couchReady = getDb().then(db => {
+    if (db.kind !== "shared") { ls.set("totc.sep", false); return; }
+    db.doc("meta/couch").onSnapshot(s => { const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); if (v) publishSeen(); } }, () => {});
+    db.doc("meta/seen_" + partnerSeat()).onSnapshot(s => { ls.set("totc.pseen", s.exists ? s.data() : null); }, () => {});
+  });
+  return couchReady;
+}
+async function mySlug() {
+  let me = ls.get("totc.slug"); if (me) return me;
+  me = await E.whoami(); if (me) ls.set("totc.slug", me); return me;
+}
+/* share which shows this phone's account has watched (show numbers and progress only) */
+async function publishSeen() {
+  try {
+    if (!sepOn()) return; const hh = ls.get("totc.hh"); const slug = await mySlug(); if (!slug) return;
+    const D = await currentData(); const w = {};
+    for (const x of D.w || []) { const e = (D.ep || {})[String(x[0])]; w[String(x[0])] = e ? `${e[1]}:${e[2]}:${e[4] || ""}` : "0:0:"; }
+    const db = await getDb(); await db.doc("meta/seen_" + hh.seat).set({slug, at: Date.now(), w});
+    ls.set("totc.seenAt", Date.now());
+  } catch (e) { console.warn("seen", e); }
+}
+function epsLeftLocal(e, far) {
+  const sc = (e && e.sc) || {}, la = (e && e.la) || [0, 0], [S, E2] = far;
+  if (!(la[0] > S || (la[0] === S && la[1] > E2))) return 0;
+  if (la[0] === S) return la[1] - E2;
+  let n = Math.max(0, (sc[S] || E2) - E2); for (let k = S + 1; k < la[0]; k++) n += sc[k] || 0; return n + la[1];
+}
+/* what the app sees: with separate accounts, leave out what either of you watched and use whoever got furthest */
+function couchView(D) {
+  const ps = ls.get("totc.pseen");
+  if (!sepOn() || !ps || !ps.w || ps.slug === ls.get("totc.slug")) return D;
+  const pw = ps.w; const V = {...D, ep: {...(D.ep || {})}};
+  V.c = (D.c || []).filter(c => !(String(c[0]) in pw));
+  for (const x of D.w || []) {
+    const k = String(x[0]), p = pw[k]; if (!p) continue;
+    const [ps1, pe1, pd] = p.split(":"); const S = +ps1, E2 = +pe1; const cur = V.ep[k];
+    if (!S) continue;
+    if (!cur) { V.ep[k] = [1, S, E2, epsLeftLocal((D.m || {})[k], [S, E2]), pd || ""]; continue; }
+    if (S > cur[1] || (S === cur[1] && E2 > cur[2])) V.ep[k] = [cur[0], S, E2, epsLeftLocal((D.m || {})[k], [S, E2]), (pd || "") > (cur[4] || "") ? pd : cur[4]];
+  }
+  return V;
+}
+
 /* follow the queues with listeners: Firestore then only reads what changes */
 let TK = [], WL = [], qReady = null;
 function watchQueues() {
@@ -210,18 +267,20 @@ function watchQueues() {
   ]));
   return qReady;
 }
-const pendingQ = () => TK.some(t => t.status === "wacht") || WL.some(w => w.status === "wacht" || w.status === "verwijder");
+const mineDone = x => { const me = ls.get("totc.slug"); return !!(me && x.to && x.to[me]); };
+const pendingQ = () => TK.some(t => t.status === "wacht" && !mineDone(t)) || WL.some(w => (w.status === "wacht" || w.status === "verwijder") && !mineDone(w));
 let syncing = false;
 async function runSync() {
   if (syncing) return; syncing = true;
   try {
-    await watchQueues();
+    await watchQueues(); await watchCouch();
+    const db = await getDb();
+    if (sepOn()) { await syncSeparate(db); return; }
     const ticks = TK.filter(t => t.status === "wacht" && t.sid);
     const watch = WL.filter(w => w.status === "wacht" || w.status === "verwijder")
       .map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
     if (!ticks.length && !watch.length) return;
     if (!(await E.linked())) return;
-    const db = await getDb();
     const out = await E.push(ticks, watch);
     for (const id of out.done) { const t = ticks.find(x => x.id === id); db.doc("ticks/" + id).set({...strip(t), status: "klaar", syncedAt: Date.now()}); }
     for (const [id, why] of Object.entries(out.failed)) { const t = ticks.find(x => x.id === id); db.doc("ticks/" + id).set({...strip(t), status: "fout", reason: why}); }
@@ -236,6 +295,32 @@ async function runSync() {
   } finally { syncing = false; }
 }
 const strip = o => { const x = {...o}; delete x.id; delete x.op; return x; };
+/* separate accounts: send to this phone's account, mark it, and close the item once both accounts have it */
+async function syncSeparate(db) {
+  if (!(await E.linked())) return;
+  const me = await mySlug(); if (!me) return;
+  const ps = ls.get("totc.pseen");
+  const same = !!(ps && ps.slug === me);              // both phones on one account after all: one send is enough
+  const other = ps && ps.slug && !same ? ps.slug : null; // partner's account; unknown until their phone has refreshed once
+  const both = x => !!(x.to && x.to[me] && (same || (other && x.to[other])));
+  const old = x => Date.now() - (x.at || 0) > 14 * 864e5;
+  const isOpen = x => x.status === "wacht" || x.status === "verwijder";
+  const finish = (coll, x) => coll === "watch" && x.status === "verwijder" ? db.doc("watch/" + x.id).delete() : db.doc(coll + "/" + x.id).merge({status: "klaar", syncedAt: Date.now()});
+  const ticks = TK.filter(t => t.status === "wacht" && t.sid && !(t.to && t.to[me]));
+  const watch = WL.filter(w => isOpen(w) && !(w.to && w.to[me])).map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
+  if (ticks.length || watch.length) {
+    const out = await E.push(ticks, watch);
+    const mark = async (coll, x) => { const to = {...(x.to || {}), [me]: Date.now()}; await db.doc(coll + "/" + x.id).merge({to: {[me]: to[me]}});
+      if (both({...x, to})) await finish(coll, x); };
+    for (const id of out.done) await mark("ticks", ticks.find(x => x.id === id));
+    for (const id of out.wdone) await mark("watch", watch.find(x => x.id === id));
+    for (const [id, why] of Object.entries(out.failed)) db.doc("ticks/" + id).merge({status: "fout", reason: why});
+    for (const [id, why] of Object.entries(out.wfailed)) db.doc("watch/" + id).merge({status: "fout", reason: why});
+  }
+  // close what the partner finished in the meantime, or what has waited for two weeks
+  for (const t of TK) if (t.status === "wacht" && t.to && t.to[me] && (both(t) || old(t))) finish("ticks", t);
+  for (const w of WL) if (isOpen(w) && w.to && w.to[me] && (both(w) || old(w))) finish("watch", w);
+}
 /* once a day: clean up old data so starting and reading stay fast */
 async function cleanup() {
   if (Date.now() - (ls.get("totc.cleanAt") || 0) < 864e5) return;
@@ -373,7 +458,7 @@ async function linkTrakt(box, done) {
     const dc = await E.deviceCode();
     box.innerHTML = `<p>${esc(tx("Go to"))} <a href="${esc(dc.verification_url)}" target="_blank" rel="noopener"><strong>${esc(dc.verification_url.replace("https://", ""))}</strong></a> ${esc(tx("and enter this code:"))}</p><p class="trcode">${esc(dc.user_code)}</p><p class="small muted">${esc(tx("Waiting for approval…"))}</p>`;
     try { await navigator.clipboard.writeText(dc.user_code); } catch (e) {}
-    await E.pollDevice(dc);
+    await E.pollDevice(dc); ls.set("totc.slug", null); mySlug().catch(() => {});
     box.innerHTML = `<p class="small">${esc(tx("Linked!"))}</p>`;
     runSync(); done && done();
   } catch (e) {
@@ -381,11 +466,20 @@ async function linkTrakt(box, done) {
     const lb = document.getElementById("trLink"); if (lb) lb.hidden = false; // allow another try
   }
 }
+function sepInfo() {
+  if (!ls.get("totc.sep")) return tx("Off: you both use the same Trakt account.");
+  const ps = ls.get("totc.pseen");
+  if (!ps) return tx("On. Check-offs go to both accounts. Waiting for your partner to open the app once.");
+  if (ps.slug === ls.get("totc.slug")) return tx("On, but both phones are linked to the same Trakt account. That works too.");
+  return tx("On. Check-offs go to both accounts, and recommendations skip what either of you has seen.");
+}
 function couchHtml(hh) {
   if (!firebaseConfig()) return `<p class="small muted">${esc(tx("Sharing isn't set up in this build, so scores stay on this phone."))}</p>`;
   if (hh) return `<p class="small muted">${esc(tx("Scores, check-offs and the watchlist are shared with your partner's phone."))}</p>
       <p>${esc(tx("Your couch code:"))} <b class="trcode sm">${esc(fmtCode(hh.code))}</b></p>
-      <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button><button class="btn ghost" type="button" id="hhLeave">${esc(tx("Leave couch"))}</button></div>`;
+      <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button><button class="btn ghost" type="button" id="hhLeave">${esc(tx("Leave couch"))}</button></div>
+      <label class="toggle"><input type="checkbox" id="hhSep"${ls.get("totc.sep") ? " checked" : ""}> ${esc(tx("We each have our own Trakt account"))}</label>
+      <p class="small muted" id="hhSepInfo">${esc(sepInfo())}</p>`;
   return `<p class="small muted">${esc(tx("Share scores and check-offs with your partner. Anonymous: no account, no email, just a code."))}</p>
       <div class="row2"><button class="btn primary" type="button" id="hhNew">${esc(tx("Start a couch"))}</button></div>
       <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
@@ -397,6 +491,13 @@ function bindCouch(root, after) {
   on("hhNew", async () => { msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); } });
   on("hhJoin", async () => { msg(tx("Joining…")); try { await joinHousehold(root.querySelector("#hhCode").value); after(); } catch (e) { msg(e.message); } });
   on("hhLeave", async () => { await leaveHousehold(); location.reload(); });
+  const sep = root.querySelector("#hhSep");
+  if (sep) sep.onchange = async () => {
+    const v = sep.checked; ls.set("totc.sep", v);
+    const info = root.querySelector("#hhSepInfo"); if (info) info.textContent = sepInfo();
+    try { const db = await getDb(); await db.doc("meta/couch").merge({sep: v}); if (v) { await publishSeen(); runSync(); } }
+    catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); }
+  };
   on("hhShare", async () => { const hh = ls.get("totc.hh"); const text = tx("Join me on Two on the Couch with code {code}", {code: fmtCode(hh.code)});
     try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toastApp(tx("Code copied")); } } catch (e) {} });
 }
@@ -446,7 +547,7 @@ async function renderAppSettings() {
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
   on("trLink", () => { const lb = document.getElementById("trLink"); if (lb) lb.hidden = true; linkTrakt($("#traktCode"), () => { renderAppSettings(); if (!ls.get("totc.refAt")) runRefresh(false); }); });
-  on("trUnlink", async () => { await E.unlink(); renderAppSettings(); });
+  on("trUnlink", async () => { await E.unlink(); ls.set("totc.slug", null); renderAppSettings(); });
   bindCouch(host, () => location.reload());
   on("ntOn", async () => { try { await LocalNotifications.requestPermissions(); ls.set("totc.notify", true); const D = await currentData(); await feedRunner(D); } catch (e) {} renderAppSettings(); });
   on("ntTest", async () => { toastApp(tx("Checking for new episodes…")); const l = await runNotify(true) || [];
@@ -494,7 +595,7 @@ function welcome() {
     } else if (step === 1) {
       const linked = await E.linked();
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Link Trakt"))}</h2>
-        <p class="wlead">${esc(tx("Two on the Couch reads what you've watched from Trakt, and sends the episodes you check off back. Use the Trakt account you watch with together."))}</p>
+        <p class="wlead">${esc(tx("Two on the Couch reads what you've watched from Trakt, and sends the episodes you check off back. Share one account, or each link your own and switch that on under Your couch."))}</p>
         <div id="wTrakt">${linked ? `<p>${esc(tx("Linked!"))}</p>` : `<button class="btn primary" type="button" id="wLink">${esc(tx("Link Trakt"))}</button>`}</div>
         <p class="small muted">${esc(tx("No Trakt account yet? It's free at trakt.tv."))}</p>
         <button class="btn${linked ? " primary" : ""} wnext" type="button" id="wNext">${esc(linked ? tx("Next") : tx("Skip for now"))}</button>${dots}</div>`;
@@ -539,7 +640,9 @@ async function boot() {
     if (Date.now() - ref > 20 * 3600e3) runRefresh(false); else runNotify(false);
   }
   if (NATIVE) App.addListener("resume", () => { if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); else runNotify(false); });
-  watchQueues().then(() => { if (pendingQ()) runSync(); });
+  watchCouch().then(() => watchQueues()).then(() => {
+    if (sepOn() && (ls.get("totc.seenAt") || 0) < (ls.get("totc.refAt") || 1)) publishSeen();
+    if (pendingQ() || sepOn()) runSync(); });
   setInterval(() => { if (pendingQ()) runSync(); }, 60000);
   setTimeout(cleanup, 15000);
   setTimeout(countMe, 6000);

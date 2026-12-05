@@ -296,7 +296,6 @@
   "Turn on notifications": "Meldingen aanzetten",
   "Two on the Couch builds everything from what you've watched on Trakt. Link Trakt in the settings and refresh, or find a show under Discover and check off an episode.": "Two on the Couch bouwt alles op uit wat jullie op Trakt hebben gekeken. Koppel Trakt in de instellingen en ververs, of zoek een serie bij Ontdek en vink een aflevering af.",
   "Two on the Couch is free and open source. No ads, no tracking. Show data from Trakt; streaming services, runtimes and artwork from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.": "Two on the Couch is gratis en open source. Geen advertenties, geen tracking. Seriegegevens van Trakt; streamingdiensten, afleveringsduur en afbeeldingen van TMDB. Dit product gebruikt de TMDB-API, maar is niet goedgekeurd of gecertificeerd door TMDB.",
-  "Two on the Couch reads what you've watched from Trakt, and sends the episodes you check off back. Use the Trakt account you watch with together.": "Two on the Couch leest uit Trakt wat jullie hebben gekeken en stuurt afgevinkte afleveringen terug. Gebruik het Trakt-account waarmee jullie samen kijken.",
   "Undo": "Ongedaan maken",
   "Undone": "Ongedaan gemaakt",
   "Unlink": "Ontkoppelen",
@@ -393,5 +392,11 @@
   "{show} up to {ep} checked off ({n} episodes)": "{show} t/m {ep} afgevinkt ({n} afleveringen)",
   "{show} {ep} checked off": "{show} {ep} afgevinkt",
   "Can't reach Trakt. Check your connection and try again.": "Trakt is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
-  "Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.": "Two on the Couch gebruikt Trakt, maar wordt niet onderschreven of gecertificeerd door Trakt. Dit product gebruikt de TMDB API, maar wordt niet onderschreven of gecertificeerd door TMDB."
+  "Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.": "Two on the Couch gebruikt Trakt, maar wordt niet onderschreven of gecertificeerd door Trakt. Dit product gebruikt de TMDB API, maar wordt niet onderschreven of gecertificeerd door TMDB.",
+  "Two on the Couch reads what you've watched from Trakt, and sends the episodes you check off back. Share one account, or each link your own and switch that on under Your couch.": "Two on the Couch leest uit Trakt wat je hebt gekeken, en stuurt afleveringen die je afvinkt terug. Deel één account, of koppel ieder je eigen account en zet dat aan bij Jullie bank.",
+  "We each have our own Trakt account": "We hebben elk een eigen Trakt-account",
+  "Off: you both use the same Trakt account.": "Uit: jullie gebruiken hetzelfde Trakt-account.",
+  "On, but both phones are linked to the same Trakt account. That works too.": "Aan, maar beide telefoons zijn aan hetzelfde Trakt-account gekoppeld. Dat werkt ook.",
+  "On. Check-offs go to both accounts, and recommendations skip what either of you has seen.": "Aan. Afvinken gaat naar beide accounts, en aanbevelingen slaan over wat een van jullie al zag.",
+  "On. Check-offs go to both accounts. Waiting for your partner to open the app once.": "Aan. Afvinken gaat naar beide accounts. Wacht tot je partner de app één keer opent."
 }

@@ -92,7 +92,7 @@ function setBusy(on,stage,pct){
 window.SABusy=setBusy;
 /* ---------- check off to Trakt ---------- */
 let syncT=null;
-function pendingTicks(){return TICKS.filter(t=>t.status==="wacht").concat([...S.wl.values()].filter(w=>w.status==="wacht"||w.status==="verwijder"));}
+function pendingTicks(){return TICKS.filter(t=>t.status==="wacht"&&!(t.to&&Object.keys(t.to).length)).concat([...S.wl.values()].filter(w=>w.status==="wacht"||w.status==="verwijder"));}
 /* send check-offs and watchlist changes to Trakt shortly after a tap (the engine does the work) */
 function maybeSync(now){
   if(!pendingTicks().length)return;
@@ -209,7 +209,7 @@ async function markUpTo(S,E){
 async function undoTicks(list){for(const id of list)await undoTick(id,true);toast(tx("Undone"));}
 async function undoTick(id,quiet){
   const t=TICKS.find(x=>x.id===id);if(!t)return;
-  if(t.status!=="wacht"){toast(tx("Already sent to Trakt. Remove it there if it was a mistake."));return;}
+  if(t.status!=="wacht"||(t.to&&Object.keys(t.to).length)){toast(tx("Already sent to Trakt. Remove it there if it was a mistake."));return;}
   TICKS=TICKS.filter(x=>x.id!==id);renderTonight();renderRate();if(!quiet)toast(tx("Undone"));
   const ref=db.collection("ticks").doc(id);queue(ref.path,()=>ref.delete());
 }
