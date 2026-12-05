@@ -22,7 +22,7 @@
     en: ["Digging the remote out from under the couch…", "Paying the electricity bill for the binge…", "Convincing {b} it really is just one more episode…",
       "Popcorn in the microwave…", "Settling the blanket dispute…", "Telling Netflix we're still watching…", "Waking {a} up after the intro…",
       "Filtering out spoilers from coworkers…", "Warming up the TV…", "Putting the chips in a bowl (not straight from the bag!)…", "Subtitles on. No, off. No, on…",
-      "Skipping ‘Previously on…’…", "Turning the volume up just a bit too loud…", "Fluffing the cushions…", "Figuring out who picked last time…",
+      "Skipping the recap…", "Turning the volume up just a bit too loud…", "Fluffing the cushions…", "Figuring out who picked last time…",
       "Making tea. Or wine…", "Dimming the lights…", "Letting {a} and {b} choose. This may take a while…", "One last bathroom break before the episode…"],
     nl: ["De afstandsbediening onder de bank vandaan vissen…", "Energierekening betalen voor de binge…", "{b} overtuigen dat het écht nog maar één aflevering is…",
       "Popcorn in de magnetron…", "Ruzie over de dekens beslechten…", "Netflix laten weten dat we nog kijken…", "{a} wakker maken na de intro…",

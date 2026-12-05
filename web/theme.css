@@ -496,3 +496,7 @@ body.nodata #tonight>:not(#emptyState){display:none}
 body.nodata .prog{visibility:hidden}
 .appset input[type=checkbox],.wcard input[type=checkbox]{width:auto;min-height:0;flex:none;accent-color:var(--glow);width:18px;height:18px}
 .appset label.toggle{color:var(--fg);font-size:.875rem}
+/* spacing fixes 1.0.2 */
+#wCouch{display:grid;gap:12px}
+#wCouch label{margin-top:8px}
+#emptyState .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
