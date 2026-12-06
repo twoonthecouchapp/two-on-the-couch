@@ -500,3 +500,5 @@ body.nodata .prog{visibility:hidden}
 #wCouch{display:grid;gap:12px}
 #wCouch label{margin-top:8px}
 #emptyState .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+
+.icpick.dots{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:6px}

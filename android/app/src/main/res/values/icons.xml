@@ -5,4 +5,10 @@
     <color name="icbg_zwart">#000000</color>
     <color name="icbg_goud">#16130D</color>
     <color name="icbg_oranje">#EE8A3A</color>
+    <color name="icbg_standaard_bb">#0E1016</color>
+    <color name="icbg_standaard_pp">#0E1016</color>
+    <color name="icbg_licht_bb">#F6F3EE</color>
+    <color name="icbg_licht_pp">#F6F3EE</color>
+    <color name="icbg_zwart_bb">#000000</color>
+    <color name="icbg_zwart_pp">#000000</color>
 </resources>

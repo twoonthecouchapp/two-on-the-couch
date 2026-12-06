@@ -14,6 +14,9 @@ import {App} from "@capacitor/app";
 const BackgroundRunner = registerPlugin("BackgroundRunner");
 const SaIcon = registerPlugin("SaIcon");
 const ICONS = [["standaard", "Classic"], ["licht", "Light"], ["zwart", "Black"], ["goud", "Gold"], ["oranje", "Orange"]];
+const DOTS = [["", "Pink & blue"], ["_bb", "Blue & blue"], ["_pp", "Pink & pink"]];   // the two of you, for the styles with coloured dots
+const DOT_STYLES = ["standaard", "licht", "zwart"];
+const iconParts = k => { const m = /^(.*?)(_bb|_pp)?$/.exec(k || "standaard"); return [m[1], m[2] || ""]; };
 const NATIVE = Capacitor.isNativePlatform();
 const RUNNER = "io.github.twoonthecouch.check";
 
@@ -536,7 +539,10 @@ async function renderAppSettings() {
       <div class="seg" id="lookTheme" role="group" aria-label="${esc(tx("Theme"))}">${[["auto", tx("Auto")], ["dark", tx("Dark")], ["light", tx("Light")]].map(([k, l]) => `<button type="button" data-look-theme="${k}" aria-pressed="${(ls.get("totc.theme") || "auto") === k}">${esc(l)}</button>`).join("")}</div>
       <div class="seg" id="lookZoom" role="group" aria-label="${esc(tx("Text size"))}">${[[1, tx("Normal")], [1.12, tx("Larger")], [1.25, tx("Largest")]].map(([k, l]) => `<button type="button" data-look-zoom="${k}" aria-pressed="${(ls.get("totc.zoom") || 1) === k}">${esc(l)}</button>`).join("")}</div>
       ${icon ? `<p class="small muted" style="margin-top:4px">${esc(tx("App icon on your home screen"))}</p>
-      <div class="icpick" role="group" aria-label="${esc(tx("App icon"))}">${ICONS.map(([k, l]) => `<button type="button" data-icon="${k}" aria-pressed="${icon === k}"><img src="icons/${k}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`).join("")}</div>` : ""}
+      <div class="icpick" role="group" aria-label="${esc(tx("App icon"))}">${ICONS.map(([k, l]) => { const [st, dt] = iconParts(icon); const key = DOT_STYLES.includes(k) ? k + dt : k;
+        return `<button type="button" data-icon="${key}" aria-pressed="${st === k}"><img src="icons/${key}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`; }).join("")}</div>
+      ${DOT_STYLES.includes(iconParts(icon)[0]) ? `<div class="icpick dots" role="group" aria-label="${esc(tx("Dot colours"))}">${DOTS.map(([d, l]) => { const key = iconParts(icon)[0] + d;
+        return `<button type="button" data-icon="${key}" aria-pressed="${icon === key}"><img src="icons/${key}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`; }).join("")}</div>` : ""}` : ""}
     </div>
     <div class="appset"><h3>${esc(tx("Data"))}</h3>
       <p class="small muted">${esc(refAt ? tx("Last refreshed: {when}.", {when: fmtWhen(refAt)}) : tx("Not refreshed yet."))} ${esc(ls.get("totc.refMsg") || "")}</p>

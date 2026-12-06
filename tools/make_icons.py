@@ -15,6 +15,11 @@ V = {  # name: (background, tv (or gradient top/bottom), dot 1, dot 2)
     "goud": ("#16130D", ("#F6DC8C", "#B98A2E"), "#FBE7B0", "#E8A87C"),
     "oranje": ("#EE8A3A", "#FFFFFF", "#15171F", "#15171F"),
 }
+# dot pairs: pink & blue (default), blue & blue, pink & pink, for the styles that have the coloured dots
+for _v in ("standaard", "licht", "zwart"):
+    _bg, _tv, _a, _b = V[_v]
+    V[_v + "_bb"] = (_bg, _tv, _a, _a)
+    V[_v + "_pp"] = (_bg, _tv, _b, _b)
 DENS = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 hx = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 

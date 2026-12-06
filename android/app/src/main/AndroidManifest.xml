@@ -92,6 +92,97 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <!-- app icon "standaard_bb" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconStandaardBb"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_standaard_bb"
+            android:roundIcon="@mipmap/ic_standaard_bb_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "standaard_pp" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconStandaardPp"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_standaard_pp"
+            android:roundIcon="@mipmap/ic_standaard_pp_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "licht_bb" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconLichtBb"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_licht_bb"
+            android:roundIcon="@mipmap/ic_licht_bb_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "licht_pp" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconLichtPp"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_licht_pp"
+            android:roundIcon="@mipmap/ic_licht_pp_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "zwart_bb" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconZwartBb"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_zwart_bb"
+            android:roundIcon="@mipmap/ic_zwart_bb_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "zwart_pp" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconZwartPp"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_zwart_pp"
+            android:roundIcon="@mipmap/ic_zwart_pp_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
     </application>
 
     <!-- Permissions -->
