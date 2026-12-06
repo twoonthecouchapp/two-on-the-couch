@@ -502,3 +502,23 @@ body.nodata .prog{visibility:hidden}
 #emptyState .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
 
 .icpick.dots{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:6px}
+
+/* starter round card */
+.startcard{display:grid;gap:12px;padding:16px;margin:0 0 18px;border-radius:20px;border:1px solid var(--glow);background:var(--glow-soft)}
+.startcard .sc-txt{display:grid;gap:4px}
+.startcard .actions{display:flex;gap:10px;flex-wrap:wrap}
+
+.nfsteps{margin:4px 0 10px;padding-left:20px;display:grid;gap:2px}
+.nfout{margin:10px 0 4px;display:grid;gap:6px}
+.nflist{margin:0;padding-left:18px;display:grid;gap:2px}
+/* 1.2: header keeps its counter at the largest text size; overlay headers never push Close off-screen */
+header.top h1{font-size:min(1.625rem,6.6vw);flex:1 1 auto;min-width:0}
+.prog{flex:0 0 auto}
+.qr .qhead{flex-wrap:nowrap}
+.qr .qhead .seg{flex:1 1 auto;min-width:0;max-width:max-content}
+.qr .qhead .seg button{min-width:0;max-width:10em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.qr .qhead #qProg,.qr .qhead #swProg{flex:0 0 auto}
+.qr .qhead .btn{flex:0 0 auto}
+.qr{overflow-x:hidden}
+.whobar .seg button{display:block;max-width:12em}
+.qr{grid-template-columns:minmax(0,1fr)}

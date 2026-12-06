@@ -34,7 +34,7 @@ function setScore(p,id,v){
   
   const cur=S.r[p][id];
   if(cur===v){delete S.r[p][id];v=null}else S.r[p][id]=v;
-  renderHead();renderRate();scheduleRetune();
+  renderHead();renderRate();renderStart();scheduleRetune();
   const ref=db.collection("ratings").doc(p+"_"+id);
   showSave(tx("Saving…"));
   queue(ref.path,()=> (v===null?ref.delete():ref.set({p,id,s:v,at:Date.now()})).then(()=>showSave(tx("Saved"))));
@@ -56,7 +56,7 @@ async function initDb(){
   db.doc("meta/services").onSnapshot(s=>{if(s.exists){const d=s.data();S.services=Array.isArray(d.list)?d.list:null;}renderTonight();renderRecs();},()=>{});
   db.collection("ratings").onSnapshot(q=>{
     const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&(x.p==="a"||x.p==="b"))r[x.p][x.id]=x.s;}
-    S.r=r;liveRatings=true;renderHead();renderRate();scheduleRetune();
+    S.r=r;liveRatings=true;renderHead();renderRate();renderStart();scheduleRetune();
   },e=>{toast(tx("Lost the connection to your shared space. Restart the app."))});
   db.collection("ticks").onSnapshot(q=>{
     TICKS=q.docs.map(d=>({id:d.id,...d.data()})).filter(t=>t&&t.sid);renderTonight();renderRate();maybeSync(false);
@@ -358,7 +358,7 @@ function renderRate(){
   const el=$("#rateList");
   if(!total){el.innerHTML='<div class="empty-card">'+(UI.filter==="todo"?"<strong>"+tx("All rated.")+"</strong> "+tx("Check Tonight for what to watch next."):UI.filter==="diff"?tx("No shows with a big difference yet."):tx("No show found."))+'</div>';}
   else el.innerHTML=list.map(s=>{const st=statusOf(s);const open=OPEN.has(s.id);
-    return '<div class="rrow"><button class="rr" type="button" data-open="'+s.id+'" aria-expanded="'+open+'">'+poster(s,40,60)+'<span class="info"><h3>'+esc(s.t)+'</h3><span class="stt '+(st.cls||"")+'">'+esc(st.l)+'</span></span><span class="pills" aria-label="Scores">'+spill("a",S.r.a[s.id])+spill("b",S.r.b[s.id])+'</span></button>'+
+    return '<div class="rrow"><button class="rr" type="button" data-open="'+s.id+'" aria-expanded="'+open+'">'+poster(s,40,60)+'<span class="info"><h3>'+esc(s.t)+'</h3><span class="stt '+(st.cls||"")+'">'+esc(st.l)+'</span></span><span class="pills" aria-label="'+esc(tx("Scores"))+'">'+spill("a",S.r.a[s.id])+spill("b",S.r.b[s.id])+'</span></button>'+
       (open?'<div class="rexp"><div class="meta">'+[s.y,esc(s.n),runtime(s.id)?runtime(s.id)+" min":"",s.lw?tx("last watched {date}",{date:dateNL(s.lw)}):""].filter(Boolean).join(" · ")+'</div>'+picker("a",s)+picker("b",s)+'</div>':'')+'</div>';}).join("");
   $("#rateMore").hidden=total<=UI.rateN;
 }
@@ -395,9 +395,11 @@ function abroad(id){
 function pvHtml(id){
   const pv=provs(id);const mine=S.services&&S.services.length?S.services:null;
   const sorted=mine?pv.slice().sort((x,y)=>(mine.includes(y)?1:0)-(mine.includes(x)?1:0)):pv;
-  let h=sorted.slice(0,3).map(p=>'<span class="pv'+(mine&&mine.includes(p)?" mine":"")+'">'+esc(p)+'</span>').join("");
+  const pw=I18N.isAny&&META[id]&&META[id].pvw;const nAny=(I18N.anyCountries||[]).length;
+  const where=p=>{const l=pw&&pw[p];if(!l||l.length>=nAny)return"";return' <small>· '+l.map(c=>I18N.shortCC(c)).slice(0,3).join(" ")+(l.length>3?" …":"")+'</small>';};
+  let h=sorted.slice(0,3).map(p=>'<span class="pv'+(mine&&mine.includes(p)?" mine":"")+'">'+esc(p)+where(p)+'</span>').join("");
   const ab=abroad(id);
-  if(!pv.length)h='<span class="pv none">'+esc(tx("Not in {country}",{country:I18N.country}))+'</span>';
+  if(!pv.length)h='<span class="pv none">'+esc(I18N.isAny?tx("Not on the big streaming services"):tx("Not in {country}",{country:I18N.country}))+'</span>';
   h+=ab.slice(0,pv.length?1:2).map(([p,cs])=>'<span class="pv abroad" title="'+esc(tx("{service} in {where}",{service:p,where:cs.join(", ")}))+'">'+esc(p)+' · '+cs.slice(0,3).join(", ")+(cs.length>3?" +"+(cs.length-3):"")+'</span>').join("");
   if(!pv.length&&!ab.length)h='<span class="pv none">'+tx("Not streaming anywhere")+'</span>';
   return h;
@@ -657,18 +659,41 @@ function renderStats(){
   $("#genTime").innerHTML=gl.length?gl.map(([g,m])=>'<li><span>'+(GN[g]||g)+'</span><span class="num">'+Math.round(m/yM*100)+'%</span></li>').join(""):'<li class="empty">'+tx("No genres yet.")+'</li>';
 }
 function renderEmpty(){const e=$("#emptyState");if(!e)return;e.hidden=W.length>0;document.body.classList.toggle("nodata",!W.length);
-  if(!W.length)e.innerHTML='<h2>'+tx("Nothing here yet")+'</h2><p class="muted">'+tx("Two on the Couch builds everything from what you've watched on Trakt. Link Trakt in the settings and refresh, or find a show under Discover and check off an episode.")+'</p>'+
+  if(!W.length)e.innerHTML='<h2>'+tx("Nothing here yet")+'</h2><p class="muted">'+tx("Two on the Couch builds everything from what you've watched on Trakt. Link Trakt in the settings and refresh, or find a show under Discover and check off an episode.")+'</p><p class="muted">'+tx("New to Trakt? Import your Netflix history under Settings → Data.")+'</p>'+
     '<div class="actions"><button class="btn primary" type="button" id="emGear">'+tx("Open settings")+'</button><button class="btn" type="button" data-tabgo="find">'+tx("Discover shows")+'</button></div>';}
-function renderAll(){renderEmpty();renderNames();renderHead();renderTonight();renderRate();renderRecs();renderTaste();renderStats();renderMatches();}
+function renderAll(){renderEmpty();renderStart();renderNames();renderHead();renderTonight();renderRate();renderRecs();renderTaste();renderStats();renderMatches();}
 function renderServices(){renderTonight();}
 
 /* ---------- snel beoordelen ---------- */
-const QR={me:lsGet("totc.me","a"),queue:[],i:0,done:0};
-function qrBuild(){QR.queue=W.filter(s=>!(s.id in S.r[QR.me])).map(s=>s.id);QR.i=0;QR.done=0;}
+const QR={me:lsGet("totc.me","a"),queue:[],i:0,done:0,start:false};
+/* starter round: about 10 scores per person make the picks personal from day one; most-watched shows first.
+   Per person, on this phone: shown until that person has rated enough, finished the round once, or tapped "Not now". */
+const START_N=10;
+const rated=p=>Object.values(S.r[p]).filter(v=>v>=0).length;
+const startTarget=()=>Math.min(START_N,W.length);
+const startNeed=p=>{if(lsGet("totc.startDone_"+p,false))return 0;if(rated("a")+rated("b")>=2*START_N)return 0;return Math.max(0,startTarget()-rated(p));};
+function qrBuild(){
+  let q=W.filter(s=>!(s.id in S.r[QR.me]));
+  if(QR.start)q=q.slice().sort((x,y)=>(y.p||0)-(x.p||0)||String(y.lw||"").localeCompare(String(x.lw||"")));
+  QR.queue=q.map(s=>s.id);QR.i=0;QR.done=0;}
+function renderStart(){
+  const el=$("#startCard");if(!el)return;
+  const me=QR.me,need=W.length>=3&&startNeed(me)>0;
+  el.hidden=!need;if(!need)return;
+  const t=startTarget();
+  el.innerHTML='<div class="sc-txt"><strong>'+esc(tx("Rate {n} shows for better picks",{n:t}))+'</strong><span class="small muted">'+esc(tx("{name}: {i} of {n} rated. Takes about a minute.",{name:S.names[me],i:Math.min(t,rated(me)),n:t}))+'</span></div>'+
+    '<div class="actions"><button class="btn primary" type="button" id="startGo">'+esc(tx("Start"))+'</button><button class="btn ghost" type="button" id="startLater">'+esc(tx("Not now"))+'</button></div>';
+}
 function qrRender(){
   for(const b of document.querySelectorAll("#qMe button"))b.setAttribute("aria-pressed",b.dataset.p===QR.me);
   const left=QR.queue.length-QR.i;
   $("#qProg").textContent=left>0?tx("{i} of {n}",{i:QR.i+1,n:QR.queue.length}):"";
+  if(QR.start&&(rated(QR.me)>=startTarget()||left<=0)){const me=QR.me,other=me==="a"?"b":"a";lsSet("totc.startDone_"+me,true);const on=startNeed(other)>0&&W.some(s=>!(s.id in S.r[other]));
+    $("#qProg").textContent="";
+    $("#qMain").innerHTML='<h2 id="qTitle">'+tx("Thanks!")+'</h2><p class="muted">'+esc(on?tx("{name}'s picks are tuned. Now {other}, on this phone or their own.",{name:S.names[me],other:S.names[other]}):tx("Your picks are tuned. Check Tonight."))+'</p>';
+    $("#qBtns").innerHTML='<div class="wide"><button type="button" id="qDone">'+tx("Close")+'</button>'+(on?'<button type="button" id="qOtherStart">'+esc(tx("Now {name}",{name:S.names[other]}))+'</button>':'<button type="button" id="qDone2">'+tx("Go to Tonight")+'</button>')+'</div>';
+    renderStart();return;}
+  if(QR.start)$("#qProg").textContent=tx("{i} of {n}",{i:Math.min(startTarget(),rated(QR.me)+1),n:startTarget()});
   if(left<=0){const other=QR.me==="a"?"b":"a";const otherLeft=W.filter(s=>!(s.id in S.r[other])).length;
     $("#qMain").innerHTML='<h2 id="qTitle">'+tx("Done!")+'</h2><p class="muted">'+esc(tx(QR.done?"{name} has rated everything ({n} new).":"{name} has rated everything.",{name:S.names[QR.me],n:QR.done}))+'</p>';
     $("#qBtns").innerHTML='<div class="wide"><button type="button" id="qDone">'+tx("Close")+'</button>'+(otherLeft?'<button type="button" id="qOther">'+esc(tx("Now {name}",{name:S.names[other]}))+' ('+otherLeft+')</button>':'<button type="button" id="qDone2">'+tx("Go to Tonight")+'</button>')+'</div>';return;}
@@ -678,8 +703,8 @@ function qrRender(){
   h+='<div class="wide"><button type="button" data-qv="-1">'+tx("Didn't watch")+'</button><button type="button" data-qv="skip">'+tx("Later")+'</button></div>';
   $("#qBtns").innerHTML=h;
 }
-function qrOpen(){qrBuild();$("#qr").hidden=false;document.body.style.overflow="hidden";qrRender();}
-function qrClose(){$("#qr").hidden=true;document.body.style.overflow="";renderRate();}
+function qrOpen(start){QR.start=!!start;qrBuild();$("#qr").hidden=false;document.body.style.overflow="hidden";qrRender();}
+function qrClose(){$("#qr").hidden=true;document.body.style.overflow="";QR.start=false;renderRate();renderStart();}
 
 /* ---------- events ---------- */
 document.addEventListener("click",e=>{
@@ -727,6 +752,9 @@ document.addEventListener("click",e=>{
   if(b.id==="quickBtn"){qrOpen();return}
   if(b.id==="qClose"||b.id==="qDone"){qrClose();return}
   if(b.id==="qDone2"){qrClose();setTab("tonight");return}
+  if(b.id==="startGo"){qrOpen(true);return}
+  if(b.id==="startLater"){lsSet("totc.startDone_"+QR.me,true);renderStart();return}
+  if(b.id==="qOtherStart"){QR.me=QR.me==="a"?"b":"a";lsSet("totc.me",QR.me);qrBuild();qrRender();return}
   if(b.id==="qOther"){QR.me=QR.me==="a"?"b":"a";lsSet("totc.me",QR.me);qrBuild();qrRender();return}
   if(b.closest("#qMe")){QR.me=b.dataset.p;lsSet("totc.me",QR.me);qrBuild();qrRender();return}
   if(b.dataset.qv!==undefined){const id=QR.queue[QR.i];if(b.dataset.qv!=="skip"){setScore(QR.me,id,+b.dataset.qv);QR.done++;}QR.i++;qrRender();return}

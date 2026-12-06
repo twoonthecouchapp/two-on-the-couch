@@ -6,9 +6,9 @@
   const DICTS = root.TOTC_DICTS || {}; // filled in by the build: {nl: {...}}
   const ls = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const nav = (navigator.language || "en-US");
-  const lang = ls("totc.lang") || (DICTS[nav.slice(0, 2)] ? nav.slice(0, 2) : "en");
+  const lang = ls("totc.lang") || "en";   // English until you pick another language (welcome screen or settings)
   const dict = DICTS[lang] || {};
-  const guessCountry = () => { const m = /-([A-Z]{2})$/i.exec(nav); return m ? m[1].toUpperCase() : (lang === "nl" ? "NL" : "US"); };
+  const guessCountry = () => { const m = /-([A-Z]{2})$/i.exec(nav); return m ? m[1].toUpperCase() : "US"; };
   const country = ls("totc.country") || guessCountry();
   function tx(s, v) {
     let r = (lang !== "en" && dict[s]) || s;
@@ -30,16 +30,18 @@
       "‘Vorige keer op…’ overslaan…", "Het volume nét te hard zetten…", "Kussens in de juiste stand leggen…", "Uitzoeken wie de vorige keer koos…",
       "Thee zetten. Of toch wijn…", "De lampjes dimmen…", "{a} en {b} laten kiezen. Dit kan even duren…", "Nog één keer naar de wc vóór de aflevering…"]};
   /* countries for streaming availability (TMDB / JustWatch regions) */
-  const COUNTRIES = ["US", "GB", "CA", "AU", "NZ", "IE", "NL", "BE", "DE", "AT", "CH", "FR", "ES", "IT", "PT", "SE", "NO", "DK", "FI", "PL", "BR", "MX", "AR", "IN", "ZA", "JP", "KR", "SG"];
-  const regionName = cc => { try { return new Intl.DisplayNames([lang], {type: "region"}).of(cc); } catch (e) { return cc; } };
+  const ANY = ["US", "GB", "NL", "CA", "AU", "DE", "FR", "ES"];   // "ALL": no specific country, the big markets combined (for travellers)
+  const COUNTRIES = ["ALL", "US", "GB", "CA", "AU", "NZ", "IE", "NL", "BE", "DE", "AT", "CH", "FR", "ES", "IT", "PT", "SE", "NO", "DK", "FI", "PL", "BR", "MX", "AR", "IN", "ZA", "JP", "KR", "SG"];
+  const regionName = cc => { if (cc === "ALL") return tx("No specific country (big markets combined)"); try { return new Intl.DisplayNames([lang], {type: "region"}).of(cc); } catch (e) { return cc; } };
   const SHORT = {US: {en: "US", nl: "VS"}, GB: {en: "UK", nl: "VK"}};
   root.tx = tx;
   root.I18N = {
-    lang, country, tmdbLang: lang === "en" ? "en-US" : lang + "-" + (country || "NL"),
+    lang, country, tmdbLang: lang === "en" ? "en-US" : lang + "-" + (country && country !== "ALL" ? country : lang.toUpperCase()),
+    anyCountries: ANY, isAny: country === "ALL", shortCC: cc => SHORT[cc] ? (SHORT[cc][lang] || SHORT[cc].en) : cc,
     langs: [["en", "English"], ["nl", "Nederlands"]].filter(([k]) => k === "en" || DICTS[k]),
     months: MONTHS[lang] || MONTHS.en, days: DAYS[lang] || DAYS.en, fun: FUN[lang] || FUN.en,
     countries: COUNTRIES, regionName, countryName: () => regionName(country),
-    abroad: () => { const o = {}; for (const cc of ["US", "GB"]) if (cc !== country) o[cc] = (SHORT[cc][lang] || SHORT[cc].en); return o; },
+    abroad: () => { const o = {}; if (country === "ALL") return o; for (const cc of ["US", "GB"]) if (cc !== country) o[cc] = (SHORT[cc][lang] || SHORT[cc].en); return o; },
     num1: n => (Math.round(n * 10) / 10).toFixed(1).replace(".", lang === "en" ? "." : ","),
     date: (d, mon, y) => lang === "en" ? mon + " " + d + (y ? ", " + y : "") : d + " " + mon + (y ? " " + y : ""),
     minYear: () => +(ls("totc.minYear") || 0),

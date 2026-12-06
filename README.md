@@ -10,12 +10,13 @@ Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) a
 - **Coming up**: when the shows you follow come back, and a notification at 17:30 on days a new episode is out (also with the app closed).
 - **Us**: rate the shows you watched (0 to 4, each of you), see where you agree and disagree, your watch time per month, and how well the app predicts your taste.
 - **Discover**: search all of Trakt, see what's trending, keep a shared watchlist.
+- **New to Trakt?** Import your Netflix viewing history (Settings → Data) and rate about 10 shows in a quick starter round, and the picks are personal from day one.
 - Little things: "Previously on" (a spoiler-free recap of the last episode you saw), pause a show, a score prompt after a season finale, light/dark theme, text size, five app icons, English and Dutch.
 
 ## How it works
 
 - **Trakt** is the source of truth: watch history, check-offs and the watchlist all live in your own Trakt account. Share one Trakt account, or each link your own: switch on *We each have our own Trakt account* under Your couch and check-offs go to both accounts, while recommendations skip what either of you has seen.
-- **TMDB** adds streaming services for your country, runtimes, keywords, trailers and artwork.
+- **TMDB** adds streaming services for your country (or the big markets combined, if you travel), runtimes, keywords, trailers and artwork.
 - **Recommendations** are computed on the phone: related shows from Trakt, overlap in themes and creators, genre preference and quality, tuned per person on your own scores.
 - **Your couch** (optional): two phones share scores, check-offs and swipes through a "couch" in Firebase. You sign in anonymously; your partner joins with an 8-character code. No account, no email, no names on the server. See [PRIVACY.md](PRIVACY.md).
 

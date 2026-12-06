@@ -159,7 +159,7 @@
       const out = [];
       for (const p of lst || []) {
         let n = p.provider_name || "";
-        if (n.includes("Channel")) continue;
+        if (/channel|mx player|with ads$|free with ads/i.test(n) && !PROV_MAP[n]) continue;
         n = PROV_MAP[n] || provBase(n);
         if (!out.includes(n)) out.push(n);
       }
@@ -183,10 +183,18 @@
       const t = await tmdb(`/tv/${e.tm}?language=${L.tmdbLang}&append_to_response=watch/providers,keywords,videos&include_video_language=en,${L.lang},null`);
       if (!t) return null;
       const all = (t["watch/providers"] || {}).results || {};
+      if (L.country === "ALL") {          // no specific country: services from the big markets, most widely available first
+        const cnt = {};
+        for (const cc of L.anyCountries || ["US", "GB", "NL"]) for (const p of normProv(flat(all[cc]))) (cnt[p] = cnt[p] || []).push(cc);
+        for (const k of Object.keys(cnt)) if (!STREAM.some(x => k.startsWith(x)) && cnt[k].length < 3) delete cnt[k];   // drop small regional services
+        e.pv = Object.keys(cnt).sort((a, b) => cnt[b].length - cnt[a].length); e.pvw = cnt; e.pvc = "ALL"; e.pvx = {};
+      } else {
       const here = all[L.country] || {};
-      e.pv = normProv(flat(here)); e.pvc = L.country;
+      e.pv = normProv(flat(here)); e.pvc = L.country; delete e.pvw;
       e.pvx = {}; for (const cc of ["US", "GB"].filter(c => c !== L.country)) { const pv = normProv(flat(all[cc])); if (pv.length) e.pvx[cc] = pv; }
-      e.buy = (here.buy || here.rent) ? 1 : 0;
+      }
+      const anyHere = L.country === "ALL" ? (L.anyCountries || ["US"]).map(cc => all[cc] || {}) : [all[L.country] || {}];
+      e.buy = anyHere.some(h => h.buy || h.rent) ? 1 : 0;
       const rts = (t.episode_run_time || []).filter(Boolean);
       e.rt = e.trt || rts[0] || ((t.last_episode_to_air || {}).runtime) || null;
       e.kw = (((t.keywords || {}).results) || []).map(k => k.name).filter(k => !KW_STOP.has(k)).slice(0, 15);
@@ -317,7 +325,10 @@
         return !e.sc || e.st !== "Ended" || touched.has(id);
       });
       i = 0;
-      for (const id of todo) { progress(tx("Updating shows… {i}/{n}", {i: ++i, n: todo.length})); await enrichOne(m[String(id)]); }
+      const crow = new Map((D.c || []).map(c => [c[0], c]));
+      for (const id of todo) { progress(tx("Updating shows… {i}/{n}", {i: ++i, n: todo.length}));
+        const t = await enrichOne(m[String(id)]);
+        if (t && t.overview && crow.has(id)) crow.get(id)[11] = shorten(t.overview); }   // descriptions follow the app language
       // 6. kijkstand
       const ep = {};
       for (const x of rows) {
@@ -429,7 +440,134 @@
       if (t && !t.overview && L.lang !== "en") { const en = await tmdb(`/tv/${tm}/season/${S}/episode/${E}?language=en-US`); if (en) { t.overview = en.overview; if (!t.name || /^(Aflevering|Episode) \d+$/.test(t.name)) t.name = en.name; } }
       return t ? {title: t.name || "", text: t.overview || "", date: t.air_date || ""} : null;
     }
-    return {deviceCode, pollDevice, token, linked, unlink, whoami, push, refresh, addShow, planUpcoming, notifyCheck, epsLeft, shorten, recap};
+    /* ---------- Netflix viewing history → Trakt ----------
+       Netflix: Account → profile → Viewing activity → Download all → NetflixViewingHistory.csv (Title,Date).
+       Titles look like "Show: Season 1: Episode title" (or "Seizoen 1", "Part 2", "Limited Series", "Show 4").
+       Films have no season part and are skipped. We match shows on Trakt and episodes by title (Trakt + TMDB in
+       your language), else by order within the season; episodes already in your Trakt history are left out. */
+    function csvRows(txt) {
+      const rows = []; let row = [], f = "", q = false;
+      for (let i = 0; i < txt.length; i++) {
+        const c = txt[i];
+        if (q) { if (c === '"') { if (txt[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+        if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; }
+        else if (c === "\n" || c === "\r") { if (c === "\r" && txt[i + 1] === "\n") i++; row.push(f); f = ""; if (row.some(x => x.trim())) rows.push(row); row = []; }
+        else f += c;
+      }
+      row.push(f); if (row.some(x => x.trim())) rows.push(row);
+      return rows;
+    }
+    const nrm = t => String(t || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, "and").replace(/[^a-z0-9]+/g, " ").trim();
+    const SEASON_RE = /^(season|seizoen|staffel|temporada|saison|stagione|sezon|series|part|deel|teil|parte|partie|volume|vol\.?|book|boek|chapter|hoofdstuk|collection)\s*(\d+)$/i;
+    const LIMITED_RE = /^(limited series|limited serie|miniseries|mini series|miniserie|mini-serie|mini-series|serie limitee|miniserie limitada)$/i;
+    function parseTitle(title) {
+      const parts = String(title).split(": ");
+      for (let k = 1; k < parts.length - 1; k++) {
+        const show = parts.slice(0, k).join(": "), p = parts[k].trim(); let m;
+        if ((m = SEASON_RE.exec(p))) return {show, season: +m[2], ep: parts.slice(k + 1).join(": ")};
+        if (LIMITED_RE.test(nrm(p).replace(/ /g, " "))) return {show, season: 1, ep: parts.slice(k + 1).join(": ")};
+        if ((m = /^(.*\D)\s*(\d{1,2})$/.exec(p)) && nrm(m[1]) === nrm(show)) return {show, season: +m[2], ep: parts.slice(k + 1).join(": ")};
+      }
+      return null;
+    }
+    function dateParser(rows) {
+      const sp = rows.map(r => String(r[1] || "").trim().split(/[\/\-.]/).map(Number)).filter(a => a.length === 3);
+      if (sp.some(a => a[0] > 1000)) return a => [a[0], a[1], a[2]];               // Y-M-D
+      const dmy = sp.some(a => a[0] > 12) ? true : sp.some(a => a[1] > 12) ? false : (LOC().lang !== "en" || LOC().country !== "US");
+      return a => { const y = a[2] < 100 ? 2000 + a[2] : a[2]; return dmy ? [y, a[1], a[0]] : [y, a[0], a[1]]; };
+    }
+    async function matchShow(hit, g) {
+      const {data: seasons} = await trakt(`/shows/${hit.ids.trakt}/seasons?extended=episodes`);
+      const bySeason = {};
+      for (const se of seasons || []) if (se.number > 0) bySeason[se.number] = (se.episodes || []).map(e => ({n: e.number, t: [nrm(e.title)]}));
+      const local = {}; const wanted = [...new Set(g.rows.map(r => r.season))];
+      if (hit.ids.tmdb && LOC().tmdbLang && !/^en/.test(LOC().tmdbLang)) for (const sn of wanted) {
+        const d = await tmdb(`/tv/${hit.ids.tmdb}/season/${sn}?language=${LOC().tmdbLang}`);
+        for (const e of (d && d.episodes) || []) local[sn + ":" + e.episode_number] = nrm(e.name);
+      }
+      const eps = new Map(); let guessed = 0, hits = 0;
+      for (const sn of wanted) {
+        const list = bySeason[sn]; if (!list) continue;
+        for (const e of list) if (local[sn + ":" + e.n]) e.t.push(local[sn + ":" + e.n]);
+        const rs = g.rows.filter(r => r.season === sn).sort((a, b) => a.at.localeCompare(b.at));
+        const titles = [...new Map(rs.map(r => [nrm(r.ep), r])).values()];
+        const rest = [];
+        for (const r of titles) {
+          const t = nrm(r.ep); let e = list.find(x => x.t.includes(t));
+          if (e) hits++;
+          const m = !e && /(?:episode|aflevering|folge|episodio|capitulo|chapter|hoofdstuk)\s*(\d+)$/i.exec(r.ep);
+          if (m) e = list.find(x => x.n === +m[1]);
+          if (e) { if (!eps.has(sn + ":" + e.n)) eps.set(sn + ":" + e.n, {s: sn, e: e.n, at: r.at}); } else rest.push(r);
+        }
+        const free = list.filter(x => !eps.has(sn + ":" + x.n));
+        rest.forEach((r, i) => { const e = free[i]; if (e) { eps.set(sn + ":" + e.n, {s: sn, e: e.n, at: r.at, guess: true}); guessed++; } });
+      }
+      return {eps, guessed, hits};
+    }
+    async function netflixPlan(txt, progress = () => {}) {
+      const rows = csvRows(String(txt).replace(/^﻿/, ""));
+      if (!rows.length) throw new Error(tx("This file is empty."));
+      const head = rows[0].map(x => x.trim().toLowerCase());
+      const hasHead = /^(title|titel|titre|titolo|título|tytuł)$/.test(head[0]);
+      const body = hasHead ? rows.slice(1) : rows;
+      // Netflix: two columns, a title and a date. Anything else (another CSV, a header we don't know) is refused.
+      const dated = body.filter(r => r.length >= 2 && /^\d{1,4}[\/\-.]\d{1,2}[\/\-.]\d{1,4}$/.test(String(r[1]).trim())).length;
+      if (!body.length || (!hasHead && rows[0].length >= 2 && !/\d/.test(rows[0][1])) || dated < body.length * 0.8)
+        throw new Error(tx("This doesn't look like a Netflix viewing history file."));
+      const ymd = dateParser(body);
+      const groups = new Map(); let films = 0;
+      for (const r of body) {
+        const p = parseTitle(r[0]); if (!p) { films++; continue; }
+        const d = ymd(String(r[1] || "").trim().split(/[\/\-.]/).map(Number));
+        const at = new Date(Date.UTC(d[0], d[1] - 1, d[2], 20, 0, 0));
+        if (isNaN(at)) continue;
+        const key = nrm(p.show); const g = groups.get(key) || {name: p.show, rows: []}; g.rows.push({season: p.season, ep: p.ep, at: at.toISOString()}); groups.set(key, g);
+      }
+      const have = new Set();
+      try { const {data} = await trakt("/users/me/watched/shows", {auth: true});
+        for (const w of data || []) for (const se of w.seasons || []) for (const e of se.episodes || []) have.add(`${w.show.ids.trakt}:${se.number}:${e.number}`); } catch (e) {}
+      const shows = [], notFound = []; let n = 0, already = 0, fails = 0;
+      for (const g of [...groups.values()].slice(0, 400)) {
+        progress(tx("Matching {show} ({i} of {n})", {show: g.name, i: ++n, n: Math.min(groups.size, 400)}));
+        let cands = [];
+        try {
+          const {data} = await trakt(`/search/show?query=${encodeURIComponent(g.name)}&fields=title,translations,aliases&limit=8`);
+          const res = (data || []).map(x => x.show).filter(Boolean);
+          cands = res.filter(x => nrm(x.title) === nrm(g.name)).slice(0, 3);
+          if (!cands.length) for (const x of res.slice(0, 5)) {   // a translated or alternative title, e.g. "La casa de papel"
+            const {data: al} = await trakt(`/shows/${x.ids.trakt}/aliases`).catch(() => ({data: null}));
+            if ((al || []).some(z => nrm(z.title) === nrm(g.name))) { cands.push(x); break; }
+          }
+        } catch (e) { if (++fails >= 3 && !shows.length) throw new Error(tx("Can't reach Trakt")); }
+        if (!cands.length) { notFound.push(g.name); continue; }
+        let best = null;
+        for (const hit of cands) {
+          const r = await matchShow(hit, g);
+          if (!best || r.hits > best.hits || (r.hits === best.hits && r.eps.size > best.eps.size)) best = {...r, hit};
+        }
+        const hit = best.hit, eps = best.eps, guessed = best.guessed;
+        const all = [...eps.values()]; const fresh = all.filter(x => !have.has(`${hit.ids.trakt}:${x.s}:${x.e}`));
+        already += all.length - fresh.length;
+        if (all.length) shows.push({name: g.name, title: hit.title, year: hit.year, trakt: hit.ids.trakt, eps: fresh, guessed: fresh.filter(x => x.guess).length});
+      }
+      return {shows: shows.sort((a, b) => b.eps.length - a.eps.length), notFound, films, already,
+        episodes: shows.reduce((n, s) => n + s.eps.length, 0), rows: body.length, more: Math.max(0, groups.size - 400)};
+    }
+    async function netflixApply(plan, progress = () => {}) {
+      const items = []; for (const s of plan.shows) for (const e of s.eps) items.push([s.trakt, e]);
+      let added = 0;
+      for (let i = 0; i < items.length; i += 300) {
+        progress(tx("Adding to Trakt… {i} of {n}", {i: Math.min(i + 300, items.length), n: items.length}));
+        const by = new Map();
+        for (const [id, e] of items.slice(i, i + 300)) { const sh = by.get(id) || {ids: {trakt: id}, seasons: {}}; (sh.seasons[e.s] = sh.seasons[e.s] || []).push({number: e.e, watched_at: e.at}); by.set(id, sh); }
+        const shows = [...by.values()].map(x => ({ids: x.ids, seasons: Object.entries(x.seasons).map(([n, eps]) => ({number: +n, episodes: eps}))}));
+        const {data} = await trakt("/sync/history", {method: "POST", auth: true, body: {shows}});
+        added += (data && data.added && data.added.episodes) || 0;
+        await sleep(1100);
+      }
+      return {added};
+    }
+    return {deviceCode, pollDevice, token, linked, unlink, whoami, netflixPlan, netflixApply, push, refresh, addShow, planUpcoming, notifyCheck, epsLeft, shorten, recap};
   }
 
   const api = {make, CLIENT_ID};

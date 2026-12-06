@@ -219,8 +219,8 @@ function watchCouch() {
   if (couchReady) return couchReady;
   couchReady = getDb().then(db => {
     if (db.kind !== "shared") { ls.set("totc.sep", false); return; }
-    db.doc("meta/couch").onSnapshot(s => { const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); v ? publishSeen() : unpublishSeen(); } }, () => {});
-    db.doc("meta/seen_" + partnerSeat()).onSnapshot(s => { ls.set("totc.pseen", s.exists ? s.data() : null); }, () => {});
+    db.doc("meta/couch").onSnapshot(s => { const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); v ? publishSeen() : unpublishSeen(); } refreshSepUI(); }, () => {});
+    db.doc("meta/seen_" + partnerSeat()).onSnapshot(s => { ls.set("totc.pseen", s.exists ? s.data() : null); refreshSepUI(); }, () => {});
   });
   return couchReady;
 }
@@ -284,9 +284,14 @@ async function runSync() {
     await watchQueues(); await watchCouch();
     const db = await getDb();
     if (sepOn()) { await syncSeparate(db); return; }
-    const ticks = TK.filter(t => t.status === "wacht" && t.sid);
-    const watch = WL.filter(w => w.status === "wacht" || w.status === "verwijder")
+    // already sent while "each your own account" was on: on one shared account that's enough, so just close them
+    const sentBefore = x => x.to && Object.keys(x.to).length;
+    for (const t of TK) if (t.status === "wacht" && sentBefore(t)) db.doc("ticks/" + t.id).merge({status: "klaar", syncedAt: Date.now()});
+    for (const w of WL) if ((w.status === "wacht" || w.status === "verwijder") && sentBefore(w)) (w.status === "verwijder" ? db.doc("watch/" + w.id).delete() : db.doc("watch/" + w.id).merge({status: "klaar", syncedAt: Date.now()}));
+    const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !sentBefore(t)), t => `${t.sid}:${t.s}:${t.e}`);
+    const watch = WL.filter(w => (w.status === "wacht" || w.status === "verwijder") && !sentBefore(w))
       .map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
+    for (const t of tdup) db.doc("ticks/" + t.id).merge({status: "klaar", syncedAt: Date.now(), dup: true});   // the same episode checked off twice: send once
     if (!ticks.length && !watch.length) return;
     if (!(await E.linked())) return;
     const out = await E.push(ticks, watch);
@@ -303,6 +308,12 @@ async function runSync() {
   } finally { syncing = false; }
 }
 const strip = o => { const x = {...o}; delete x.id; delete x.op; return x; };
+/* the same episode checked off on both phones at once: keep the oldest, the rest are duplicates */
+function dedupe(list, key) {
+  const seen = new Map(), dup = [];
+  for (const x of list.slice().sort((a, b) => (a.at || 0) - (b.at || 0))) { const k = key(x); if (seen.has(k)) dup.push(x); else seen.set(k, x); }
+  return [[...seen.values()], dup];
+}
 /* separate accounts: send to this phone's account, mark it, and close the item once both accounts have it */
 async function syncSeparate(db) {
   if (!(await E.linked())) return;
@@ -314,7 +325,11 @@ async function syncSeparate(db) {
   const old = x => Date.now() - (x.at || 0) > 14 * 864e5;
   const isOpen = x => x.status === "wacht" || x.status === "verwijder";
   const finish = (coll, x) => coll === "watch" && x.status === "verwijder" ? db.doc("watch/" + x.id).delete() : db.doc(coll + "/" + x.id).merge({status: "klaar", syncedAt: Date.now()});
-  const ticks = TK.filter(t => t.status === "wacht" && t.sid && !(t.to && t.to[me]));
+  const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !(t.to && t.to[me])), t => `${t.sid}:${t.s}:${t.e}`);
+  // a duplicate of an episode that this account already has or is getting now: mark it as sent here too
+  const has = new Set(TK.filter(t => t.to && t.to[me]).map(t => `${t.sid}:${t.s}:${t.e}`));
+  for (const t of tdup.concat(ticks.filter(t => has.has(`${t.sid}:${t.s}:${t.e}`)))) db.doc("ticks/" + t.id).merge({to: {[me]: Date.now()}});
+  ticks.splice(0, ticks.length, ...ticks.filter(t => !has.has(`${t.sid}:${t.s}:${t.e}`)));
   const watch = WL.filter(w => isOpen(w) && !(w.to && w.to[me])).map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
   if (ticks.length || watch.length) {
     const out = await E.push(ticks, watch);
@@ -459,9 +474,10 @@ const fmtWhen = ms => new Date(ms).toLocaleString(I18N.lang === "nl" ? "nl-NL" :
 const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}"${String(k) === String(cur) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 
 /* Trakt linking UI (used in settings and in the welcome flow) */
-const netMsg = e => /resolve host|No address associated|Failed to connect|timed? ?out|Network|ENOTFOUND|SocketException/i.test(String(e && e.message || e))
+const netMsg = e => /resolve host|No address associated|Failed to connect|Failed to fetch|timed? ?out|Network|ENOTFOUND|SocketException|Load failed/i.test(String(e && e.message || e))
   ? tx("Can't reach Trakt. Check your connection and try again.") : (e && e.message) || String(e);
-async function linkTrakt(box, done) {
+async function linkTrakt(box, done, btn) {
+  if (btn) btn.hidden = true;
   try {
     const dc = await E.deviceCode();
     box.innerHTML = `<p>${esc(tx("Go to"))} <a href="${esc(dc.verification_url)}" target="_blank" rel="noopener"><strong>${esc(dc.verification_url.replace("https://", ""))}</strong></a> ${esc(tx("and enter this code:"))}</p><p class="trcode">${esc(dc.user_code)}</p><p class="small muted">${esc(tx("Waiting for approval…"))}</p>`;
@@ -471,8 +487,50 @@ async function linkTrakt(box, done) {
     runSync(); done && done();
   } catch (e) {
     box.innerHTML = `<p class="small">${esc(tx("Linking failed: {why}", {why: netMsg(e)}))}</p>`;
-    const lb = document.getElementById("trLink"); if (lb) lb.hidden = false; // allow another try
+    if (btn && btn.isConnected) { btn.hidden = false; btn.textContent = tx("Try again"); }   // allow another try
+    else { const r = document.createElement("button"); r.type = "button"; r.className = "btn primary"; r.textContent = tx("Try again");
+      r.onclick = () => linkTrakt(box, done, null); box.appendChild(r); }
   }
+}
+/* ---------- Netflix viewing history → Trakt ---------- */
+let NFPLAN = null;
+async function netflixImport(input) {
+  const out = document.getElementById("nfOut"); const file = input.files && input.files[0]; input.value = "";
+  if (!file || !out) return;
+  const say = h => { out.innerHTML = h; };
+  if (!(await E.linked())) { say(`<p class="small">${esc(tx("Link Trakt first (at the top of the settings)."))}</p>`); return; }
+  try {
+    say(`<p class="small">${esc(tx("Reading {file}…", {file: file.name}))}</p>`);
+    const txt = await file.text();
+    NFPLAN = await E.netflixPlan(txt, m => say(`<p class="small">${esc(m)}</p>`));
+    const P = NFPLAN; const top = P.shows.filter(x => x.eps.length).slice(0, 8);
+    const lines = [];
+    const cnt = (n, one, many) => tx(n === 1 ? one : many, {n});
+    if (P.already) lines.push(cnt(P.already, "1 episode was already in Trakt.", "{n} episodes were already in Trakt."));
+    if (P.films) lines.push(cnt(P.films, "1 film skipped.", "{n} films skipped."));
+    const gs = P.shows.filter(x => x.guessed);
+    if (gs.length) lines.push(tx("Matched by order because the episode titles differ, so check these in Trakt: {list}", {list: gs.slice(0, 6).map(x => `${x.title} (${x.guessed})`).join(", ") + (gs.length > 6 ? " …" : "")}));
+    if (P.notFound.length) lines.push(tx("Not found on Trakt: {list}", {list: P.notFound.slice(0, 8).join(", ") + (P.notFound.length > 8 ? " …" : "")}));
+    if (P.more) lines.push(tx("Only the first 400 shows are imported."));
+    if (!P.episodes) { say(`<p class="small"><strong>${esc(tx("Nothing new to add."))}</strong></p>${lines.map(l => `<p class="small muted">${esc(l)}</p>`).join("")}`); return; }
+    const nShows = P.shows.filter(x => x.eps.length).length;
+    say(`<p class="small"><strong>${esc(tx("Found {eps} from {shows}.", {eps: cnt(P.episodes, "1 new episode", "{n} new episodes"), shows: cnt(nShows, "1 show", "{n} shows")}))}</strong></p>
+      <ul class="small nflist">${top.map(x => `<li>${esc(x.title)}${x.year ? " (" + x.year + ")" : ""} · ${esc(tx(x.eps.length === 1 ? "1 episode" : "{n} episodes", {n: x.eps.length}))}</li>`).join("")}</ul>
+      ${lines.map(l => `<p class="small muted">${esc(l)}</p>`).join("")}
+      <div class="row2"><button class="btn primary" type="button" id="nfGo">${esc(tx("Add to Trakt"))}</button><button class="btn ghost" type="button" id="nfCancel">${esc(tx("Cancel"))}</button></div>`);
+    document.getElementById("nfCancel").onclick = () => { NFPLAN = null; say(""); };
+    document.getElementById("nfGo").onclick = async () => {
+      try {
+        const r = await E.netflixApply(NFPLAN, m => say(`<p class="small">${esc(m)}</p>`)); NFPLAN = null;
+        say(`<p class="small"><strong>${esc(tx("Done: {eps} added to Trakt.", {eps: tx(r.added === 1 ? "1 episode" : "{n} episodes", {n: r.added})}))}</strong> ${esc(tx("Refreshing now…"))}</p>`);
+        runRefresh(true);
+      } catch (e) { say(`<p class="small">${esc(tx("That didn't work: {why}", {why: netMsg(e)}))}</p>`); }
+    };
+  } catch (e) { say(`<p class="small">${esc(tx("That didn't work: {why}", {why: netMsg(e)}))}</p>`); }
+}
+function refreshSepUI() {
+  for (const c of document.querySelectorAll("#hhSep")) c.checked = !!ls.get("totc.sep");
+  for (const i of document.querySelectorAll("#hhSepInfo")) i.textContent = sepInfo();
 }
 function sepInfo() {
   if (!ls.get("totc.sep")) return tx("Off: you both use the same Trakt account.");
@@ -531,7 +589,7 @@ async function renderAppSettings() {
       <div class="row2">${notifOk ? `<button class="btn" type="button" id="ntTest">${esc(tx("Check now"))}</button>` : `<button class="btn primary" type="button" id="ntOn">${esc(tx("Turn on notifications"))}</button>`}</div></div>` : ""}
     <div class="appset"><h3>${esc(tx("Language and region"))}</h3>
       <label>${esc(tx("Language"))}${sel("setLang", I18N.langs, I18N.lang)}</label>
-      <label>${esc(tx("Country for streaming services"))}${sel("setCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => a[1].localeCompare(b[1])), I18N.country)}</label>
+      <label>${esc(tx("Country for streaming services"))}${sel("setCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
       <label class="toggle"><input type="checkbox" id="setCount"${ls.get("totc.count") === false ? "" : " checked"}> ${esc(tx("Count me anonymously (one +1 per day, nothing else)"))}</label>
       <label>${esc(tx("Skip recommendations that started before"))}${sel("setYear", [[0, tx("Show everything")], [2000, "2000"], [2010, "2010"], [2015, "2015"], [2020, "2020"]], I18N.minYear())}</label>
     </div>
@@ -547,17 +605,23 @@ async function renderAppSettings() {
     <div class="appset"><h3>${esc(tx("Data"))}</h3>
       <p class="small muted">${esc(refAt ? tx("Last refreshed: {when}.", {when: fmtWhen(refAt)}) : tx("Not refreshed yet."))} ${esc(ls.get("totc.refMsg") || "")}</p>
       <div class="row2"><button class="btn" type="button" id="fullRef">${esc(tx("Refresh now"))}</button>${NATIVE && CFG.githubRepo ? `<button class="btn" type="button" id="updChk">${esc(tx("Check for updates"))}</button>` : ""}</div>
+      <details class="adv" id="nfBox"${(ls.get("totc.D") || {}).w && (ls.get("totc.D").w.length > 0) ? "" : " open"}><summary>${esc(tx("Import your Netflix history"))}</summary>
+        <p class="small muted">${esc(tx("New to Trakt? Fill it with what you've watched on Netflix:"))}</p>
+        <ol class="small muted nfsteps"><li>${esc(tx("On netflix.com, open Account → your profile → Viewing activity."))}</li><li>${esc(tx("Scroll down and tap Download all."))}</li><li>${esc(tx("Choose that file here."))}</li></ol>
+        <label class="btn" for="nfFile">${esc(tx("Choose file"))}</label><input type="file" id="nfFile" accept=".csv,text/csv,text/comma-separated-values,text/plain" hidden>
+        <div id="nfOut" class="nfout" aria-live="polite"></div>
+        <p class="small muted">${esc(tx("Episodes go into your Trakt history with the date you watched them. Episodes already in Trakt are skipped; films aren't imported."))}</p></details>
       <details class="adv"><summary>${esc(tx("Import scores"))}</summary>
         <p class="small muted">${esc(tx("Paste scores exported from another app, as JSON: {\"a\":{\"trakt id\":score},\"b\":{…}} with scores 0 to 4."))}</p>
         <textarea id="impTxt" rows="4" placeholder='{"a":{"1390":4},"b":{"1390":3}}'></textarea>
         <div class="row2"><button class="btn" type="button" id="impGo">${esc(tx("Import"))}</button></div></details>
       <p class="small muted" id="appVer"></p></div>
     <div class="appset"><h3>${esc(tx("About"))}</h3>
-      <p class="small muted">${esc(tx("Two on the Couch is free and open source. No ads, no tracking. Show data from Trakt; streaming services, runtimes and artwork from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB."))}</p>
+      <p class="small muted">${esc(tx("Two on the Couch is free and open source, with no ads. Show data from Trakt; streaming services, runtimes and artwork from TMDB. Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB."))}</p>
       <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div></div>`;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
-  on("trLink", () => { const lb = document.getElementById("trLink"); if (lb) lb.hidden = true; linkTrakt($("#traktCode"), () => { renderAppSettings(); if (!ls.get("totc.refAt")) runRefresh(false); }); });
+  on("trLink", () => { const lb = host.querySelector("#trLink"); linkTrakt(host.querySelector("#traktCode"), () => { renderAppSettings(); if (!ls.get("totc.refAt")) runRefresh(false); }, lb); });
   on("trUnlink", async () => { await E.unlink(); ls.set("totc.slug", null); renderAppSettings(); });
   bindCouch(host, () => location.reload());
   on("ntOn", async () => { try { await LocalNotifications.requestPermissions(); ls.set("totc.notify", true); const D = await currentData(); await feedRunner(D); } catch (e) {} renderAppSettings(); });
@@ -565,8 +629,8 @@ async function renderAppSettings() {
     toastApp(l.length ? tx("{n} notifications scheduled; next: {when} 17:30.", {n: l.length, when: new Date(l[0].schedule.at).toLocaleDateString(I18N.lang === "nl" ? "nl-NL" : "en-GB", {weekday: "long", day: "numeric", month: "long"})}) : tx("Done. No new episodes found in the coming weeks.")); });
   on("fullRef", () => runRefresh(true));
   const ch = (id, f) => { const e = document.getElementById(id); if (e) e.onchange = () => f(e.value); };
-  ch("setLang", v => { ls.set("totc.lang", v); location.reload(); });
-  ch("setCountry", v => { ls.set("totc.country", v); ls.set("totc.fullAt", 0); toastApp(tx("Streaming services are updated at the next refresh.")); setTimeout(() => runRefresh(true), 800); });
+  ch("setLang", v => { ls.set("totc.lang", v); ls.set("totc.fullAt", 0); ls.set("totc.refreshNow", true); location.reload(); });   // fetch descriptions in the new language
+  ch("setCountry", v => { ls.set("totc.country", v); ls.set("totc.fullAt", 0); ls.set("totc.refreshNow", true); location.reload(); });
   ch("setYear", v => { ls.set("totc.minYear", +v); location.reload(); });
   { const c = document.getElementById("setCount"); if (c) c.onchange = () => ls.set("totc.count", c.checked); }
   for (const bt of host.querySelectorAll("[data-look-theme]")) bt.onclick = () => { window.SALook.set("theme", bt.dataset.lookTheme); renderAppSettings(); };
@@ -576,6 +640,7 @@ async function renderAppSettings() {
     catch (e) { toastApp(tx("Couldn't change the icon: {why}", {why: e.message})); } };
   for (const bt of host.querySelectorAll("[data-look-zoom]")) bt.onclick = () => { window.SALook.set("zoom", +bt.dataset.lookZoom); renderAppSettings(); };
   on("updChk", async () => { const v = document.getElementById("appVer"); v.textContent = tx("Checking…"); await checkUpdate(true); v.textContent = updInfo ? tx("There's an update, see the top of the screen.") : tx("You have the latest version."); });
+  { const f = document.getElementById("nfFile"); if (f) f.onchange = () => netflixImport(f); }
   on("impGo", async () => {
     try { const d = JSON.parse($("#impTxt").value); const db = await getDb(); let n = 0;
       for (const p of ["a", "b"]) for (const [id, sc] of Object.entries(d[p] || {})) { const v = +sc; if (!(v >= -1 && v <= 4) || !(+id > 0)) continue;
@@ -591,14 +656,16 @@ function welcome() {
   document.body.appendChild(w); document.body.style.overflow = "hidden";
   let step = 0;
   const close = async () => { ls.set("totc.welcomed", true); w.remove(); document.body.style.overflow = "";
-    if (await E.linked()) { if (!ls.get("totc.refAt")) runRefresh(false); else location.reload(); } else location.reload(); };
+    // reload so the chosen language and country are in effect, then refresh once if this is the first time
+    if ((await E.linked()) && !ls.get("totc.refAt")) ls.set("totc.refreshNow", true);
+    location.reload(); };
   const render = async () => {
     const dots = `<div class="wdots" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>`;
     if (step === 0) {
       w.innerHTML = `<div class="wcard"><img class="wlogo" src="icons/standaard.png" alt="" width="88" height="88"><h1>Two on the <span>Couch</span></h1>
         <p class="wlead">${esc(tx("Stop scrolling, start watching. Pick shows together, keep track of where you are, and see what you both love."))}</p>
         <label>${esc(tx("Language"))}${sel("wLang", I18N.langs, I18N.lang)}</label>
-        <label>${esc(tx("Country for streaming services"))}${sel("wCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => a[1].localeCompare(b[1])), I18N.country)}</label>
+        <label>${esc(tx("Country for streaming services"))}${sel("wCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
         <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Get started"))}</button>${dots}</div>`;
       $("#wLang").onchange = e => { ls.set("totc.lang", e.target.value); location.reload(); };
       $("#wCountry").onchange = e => ls.set("totc.country", e.target.value);
@@ -608,9 +675,9 @@ function welcome() {
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Link Trakt"))}</h2>
         <p class="wlead">${esc(tx("Two on the Couch reads what you've watched from Trakt, and sends the episodes you check off back. Share one account, or each link your own and switch that on under Your couch."))}</p>
         <div id="wTrakt">${linked ? `<p>${esc(tx("Linked!"))}</p>` : `<button class="btn primary" type="button" id="wLink">${esc(tx("Link Trakt"))}</button>`}</div>
-        <p class="small muted">${esc(tx("No Trakt account yet? It's free at trakt.tv."))}</p>
+        <p class="small muted">${esc(tx("No Trakt account yet? It's free at trakt.tv, and you can fill it with your Netflix history later under Settings → Data."))}</p>
         <button class="btn${linked ? " primary" : ""} wnext" type="button" id="wNext">${esc(linked ? tx("Next") : tx("Skip for now"))}</button>${dots}</div>`;
-      const lb = $("#wLink"); if (lb) lb.onclick = () => linkTrakt($("#wTrakt"), () => render());
+      const lb = w.querySelector("#wLink"); if (lb) lb.onclick = () => linkTrakt(w.querySelector("#wTrakt"), () => render(), lb);
       $("#wNext").onclick = () => { step = 2; render(); };
     } else if (step === 2) {
       const hh = ls.get("totc.hh");
@@ -651,6 +718,7 @@ async function boot() {
     if (Date.now() - ref > 20 * 3600e3) runRefresh(false); else runNotify(false);
   }
   if (NATIVE) App.addListener("resume", () => { if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); else runNotify(false); });
+  if (ls.get("totc.refreshNow")) { ls.set("totc.refreshNow", false); setTimeout(() => runRefresh(true), 600); }
   watchCouch().then(() => watchQueues()).then(() => {
     if (sepOn() && (ls.get("totc.seenAt") || 0) < (ls.get("totc.refAt") || 1)) publishSeen();
     if (pendingQ() || sepOn()) runSync(); });
