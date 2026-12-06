@@ -523,3 +523,8 @@ header.top h1{font-size:min(1.625rem,6.6vw);flex:1 1 auto;min-width:0}
 .whobar .seg button{display:block;max-width:12em}
 .qr{grid-template-columns:minmax(0,1fr)}
 .qr .qhead .seg button{flex:0 1 auto}
+
+/* 1.2.2: settings as their own screen; title never runs under the counters */
+body.insettings section[role=tabpanel],body.insettings #foot{display:none!important}
+.sethead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header.top h1{overflow:hidden;text-overflow:clip}

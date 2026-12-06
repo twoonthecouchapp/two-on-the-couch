@@ -707,7 +707,7 @@ function welcome() {
 /* ---------- start ---------- */
 async function boot() {
   const set = $("#settings");
-  if (set && !$("#appSettings")) { const div = document.createElement("div"); div.id = "appSettings"; const h = set.querySelector("h2"); h ? h.after(div) : set.prepend(div); }
+  if (set && !$("#appSettings")) { const div = document.createElement("div"); div.id = "appSettings"; const h = set.querySelector(".sethead") || set.querySelector("h2"); h ? h.after(div) : set.prepend(div); }
   document.body.classList.add("app");
   I18N.translateStatic();
   renderAppSettings();
@@ -719,6 +719,17 @@ async function boot() {
   }
   if (NATIVE) App.addListener("resume", () => { if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); else runNotify(false); });
   if (ls.get("totc.refreshNow")) { ls.set("totc.refreshNow", false); setTimeout(() => runRefresh(true), 600); }
+  // Android back button: close what is open (sheet, overlay, settings), then go back to Tonight, then leave the app
+  if (NATIVE) App.addListener("backButton", () => {
+    const open = id => { const el = document.getElementById(id); return el && !el.hidden; };
+    for (const [box, btn] of [["actSheet", "actClose"], ["finSheet", "finClose"], ["epSheet", "epClose"], ["sw", "swClose"], ["qr", "qClose"]])
+      if (open(box)) { const b = document.getElementById(btn); if (b) b.click(); return; }
+    if (document.getElementById("welcome")) return;
+    if (open("settings")) { document.getElementById("setClose").click(); return; }
+    const sel = document.querySelector('[role="tab"][aria-selected="true"]');
+    if (sel && sel.id !== "t-tonight") { document.getElementById("t-tonight").click(); return; }
+    App.minimizeApp();
+  });
   watchCouch().then(() => watchQueues()).then(() => {
     if (sepOn() && (ls.get("totc.seenAt") || 0) < (ls.get("totc.refAt") || 1)) publishSeen();
     if (pendingQ() || sepOn()) runSync(); });

@@ -333,7 +333,17 @@ function renderNames(){
 }
 function renderHead(){
   for(const p of["a","b"]){const n=W.filter(s=>s.id in S.r[p]).length;$("#stat"+p.toUpperCase()).textContent=n+"/"+W.length;}
+  fitTitle();
 }
+/* the title shrinks until it fits next to the counters (narrow phones, large text, three-digit counts) */
+function fitTitle(){const h=document.querySelector("header.top h1");if(!h)return;h.style.fontSize="";
+  let fs=parseFloat(getComputedStyle(h).fontSize),n=0;while(h.scrollWidth>h.clientWidth+1&&fs>14&&n++<30){fs-=0.5;h.style.fontSize=fs+"px";}}
+addEventListener("resize",()=>fitTitle());
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>fitTitle());
+/* settings are a screen of their own: the gear, Close, any tab or the back button leave it */
+function settingsOpen(){return !$("#settings").hidden}
+function openSettings(on){const s=$("#settings");s.hidden=!on;document.body.classList.toggle("insettings",on);$("#gear").setAttribute("aria-expanded",on);
+  if(on){$("#inA").value=S.names.a;$("#inB").value=S.names.b;}window.scrollTo({top:0});}
 function picker(p,s){
   const v=S.r[p][s.id];
   let h='<div class="rater '+p+'"><div class="lbl"><i class="dot '+p+'"></i><span>'+esc(S.names[p])+'</span></div><div class="pick" role="group" aria-label="'+esc(tx("Score by {name} for {show}",{name:S.names[p],show:s.t}))+'">';
@@ -758,9 +768,10 @@ document.addEventListener("click",e=>{
   if(b.id==="qOther"){QR.me=QR.me==="a"?"b":"a";lsSet("totc.me",QR.me);qrBuild();qrRender();return}
   if(b.closest("#qMe")){QR.me=b.dataset.p;lsSet("totc.me",QR.me);qrBuild();qrRender();return}
   if(b.dataset.qv!==undefined){const id=QR.queue[QR.i];if(b.dataset.qv!=="skip"){setScore(QR.me,id,+b.dataset.qv);QR.done++;}QR.i++;qrRender();return}
-  if(b.id==="emGear"){$("#gear").click();window.scrollTo({top:0});return}
+  if(b.id==="emGear"){openSettings(true);return}
   if(b.dataset.tabgo){setTab(b.dataset.tabgo);return}
-  if(b.id==="gear"){const s=$("#settings");s.hidden=!s.hidden;b.setAttribute("aria-expanded",!s.hidden);$("#inA").value=S.names.a;$("#inB").value=S.names.b;return}
+  if(b.id==="gear"){openSettings(!settingsOpen());return}
+  if(b.id==="setClose"){openSettings(false);return}
 });
 document.addEventListener("keydown",e=>{if(!$("#qr").hidden){if(e.key==="Escape")qrClose();else if(/^[0-4]$/.test(e.key)){const b=document.querySelector('[data-qv="'+e.key+'"]');if(b)b.click();}}});
 $("#tAll").addEventListener("change",e=>{UI.tAll=e.target.checked;UI.tPage=0;UI.tSel=null;renderTonight();});
@@ -832,7 +843,7 @@ $("#epSheet").addEventListener("click",e=>{if(e.target.id==="epSheet")closeEps()
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#epSheet").hidden)closeEps();});
 $("#findForm").addEventListener("submit",e=>{e.preventDefault();$("#findQ").blur();runFind($("#findQ").value);});
 const TABS=["tonight","rate","recs","find"];
-function setTab(id){UI.tab=id;for(const t of document.querySelectorAll('[role="tab"]')){const on=t.getAttribute("aria-controls")===id;t.setAttribute("aria-selected",on);$("#"+t.getAttribute("aria-controls")).hidden=!on;}
+function setTab(id){if(settingsOpen())openSettings(false);UI.tab=id;for(const t of document.querySelectorAll('[role="tab"]')){const on=t.getAttribute("aria-controls")===id;t.setAttribute("aria-selected",on);$("#"+t.getAttribute("aria-controls")).hidden=!on;}
   lsSet("totc.tab",id);window.scrollTo({top:0});if(id==="find"&&FINDQ===null)runFind("");}
 const startTab=(location.hash||"").slice(1);
 {const lt=lsGet("totc.tab","tonight");setTab(TABS.includes(startTab)?startTab:(TABS.includes(lt)?lt:"tonight"));}
