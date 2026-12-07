@@ -90,6 +90,7 @@ function localDb() {
    No names, emails or other personal data are stored: names stay on the phone. See firestore.rules. */
 let fb = null; // {app, auth, fs}
 const CFG = window.TOTC_CONFIG || {};
+const PLAY = CFG.store === "play"; // Google Play build: Play handles updates, no outside tip links
 function firebaseConfig() { return CFG.firebase && CFG.firebase.apiKey ? CFG.firebase : null; }
 function initFirebase() {
   const cfg = firebaseConfig(); if (!cfg || fb) return fb;
@@ -437,7 +438,7 @@ let updInfo = null;
 const verNum = v => String(v || "0").replace(/^v/, "").split(".").map(n => +n || 0);
 const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function checkUpdate(force) {
-  if (!NATIVE || !CFG.githubRepo) return;
+  if (!NATIVE || !CFG.githubRepo || PLAY) return;
   if (!force && Date.now() - (ls.get("totc.updAt") || 0) < 6 * 3600e3) return;
   ls.set("totc.updAt", Date.now());
   try {
@@ -469,7 +470,7 @@ function setProgress(m) {
   window.SABusy(true, m.replace(/…\s*\d+\/\d+$/, "…").replace(/…$/, ""), pct);
 }
 function toastApp(m) { const el = $("#toast"); if (!el) return; el.innerHTML = "<span>" + esc(m) + "</span>"; el.hidden = false; setTimeout(() => el.hidden = true, 6000); }
-const KOFI = () => CFG.kofi || "";
+const KOFI = () => PLAY ? "" : CFG.kofi || "";
 const fmtWhen = ms => new Date(ms).toLocaleString(I18N.lang === "nl" ? "nl-NL" : "en-GB", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"});
 const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}"${String(k) === String(cur) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 
@@ -604,7 +605,7 @@ async function renderAppSettings() {
     </div>
     <div class="appset"><h3>${esc(tx("Data"))}</h3>
       <p class="small muted">${esc(refAt ? tx("Last refreshed: {when}.", {when: fmtWhen(refAt)}) : tx("Not refreshed yet."))} ${esc(ls.get("totc.refMsg") || "")}</p>
-      <div class="row2"><button class="btn" type="button" id="fullRef">${esc(tx("Refresh now"))}</button>${NATIVE && CFG.githubRepo ? `<button class="btn" type="button" id="updChk">${esc(tx("Check for updates"))}</button>` : ""}</div>
+      <div class="row2"><button class="btn" type="button" id="fullRef">${esc(tx("Refresh now"))}</button>${NATIVE && CFG.githubRepo && !PLAY ? `<button class="btn" type="button" id="updChk">${esc(tx("Check for updates"))}</button>` : ""}</div>
       <details class="adv" id="nfBox"${(ls.get("totc.D") || {}).w && (ls.get("totc.D").w.length > 0) ? "" : " open"}><summary>${esc(tx("Import your Netflix history"))}</summary>
         <p class="small muted">${esc(tx("New to Trakt? Fill it with what you've watched on Netflix:"))}</p>
         <ol class="small muted nfsteps"><li>${esc(tx("On netflix.com, open Account → your profile → Viewing activity."))}</li><li>${esc(tx("Scroll down and tap Download all."))}</li><li>${esc(tx("Choose that file here."))}</li></ol>

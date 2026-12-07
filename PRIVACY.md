@@ -23,9 +23,9 @@ Names are **not** stored on the server; they stay on each phone. Leaving the cou
 Once a day the app adds 1 to a counter for that date (`stats/<date> → n`), so we can see roughly how many people use the app. Nothing else is stored with it: no ID, no device, no location. You can turn this off in Settings → Language and region.
 
 ## Updates
-The app checks GitHub once every few hours for a newer release. GitHub sees that request like any web request.
+The version from GitHub checks GitHub once every few hours for a newer release. GitHub sees that request like any web request. The Google Play version doesn't do this; Google Play handles its updates.
 
 ## Delete everything
-Uninstall the app and, if you used a couch, leave it first in the settings. Couch data that nobody uses any more can be deleted on request: open an issue on GitHub.
+Uninstall the app and, if you used a couch, leave it first in the settings. Couch data that nobody uses any more can be deleted on request: email twoonthecouch.app@gmail.com or open an issue on GitHub.
 
-Questions: open an issue on GitHub.
+Questions: email twoonthecouch.app@gmail.com or open an issue on GitHub.

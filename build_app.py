@@ -14,6 +14,7 @@ FACES = "".join(f'@font-face{{font-family:"{fam}";font-weight:{w};font-style:nor
 css = FACES + rd(WEB, "theme.css")
 cfgp = os.environ.get("TOTC_CONFIG_FILE") or os.path.join(ROOT, "config.json")
 cfg = json.load(open(cfgp if os.path.exists(cfgp) else os.path.join(ROOT, "config.example.json")))
+if os.environ.get("TOTC_STORE") == "play": cfg["store"] = "play"  # Google Play build
 if os.environ.get("TOTC_EMULATOR"): cfg.setdefault("firebase", {})["emulator"] = True  # tests only
 dicts = {os.path.basename(f)[:-5]: json.load(open(f)) for f in glob.glob(os.path.join(ROOT, "i18n", "??.json"))}
 boot = "window.TOTC_CONFIG=" + json.dumps(cfg) + ";window.TOTC_DICTS=" + json.dumps(dicts, ensure_ascii=False) + ";\n" + rd(WEB, "i18n.js")
