@@ -190,7 +190,7 @@ async function migrateLocal(hid) {
 function liveRatings(docs) { const r = {a: {}, b: {}}; for (const x of docs) if (x && (x.p === "a" || x.p === "b") && x.s >= 0) r[x.p][x.id] = x.s; return r; }
 let busy = false;
 async function runRefresh(full) {
-  if (DEMO()) { toastApp(tx("This is sample data. Tap Use my own shows to link Trakt.")); return; }
+  if (DEMO()) { toastApp(tx("This is the demo. Tap Use my own shows to link Trakt.")); return; }
   if (busy) return; busy = true;
   const db = await getDb();
   try {
@@ -650,7 +650,7 @@ async function renderAppSettings() {
     const cs = host.querySelector("#couchSet"); if (cs) cs.remove();
     host.querySelectorAll("#nfBox, #impTxt, #fullRef").forEach(el => (el.closest("details") || el).remove());
     const card = document.createElement("div"); card.className = "appset";
-    card.innerHTML = `<h3>${esc(tx("Sample data"))}</h3><p class="small muted">${esc(tx("You're looking around with a made-up couple. Ready for your own shows? Start over and link Trakt."))}</p>
+    card.innerHTML = `<h3>${esc(tx("Demo"))}</h3><p class="small muted">${esc(tx("You're trying the app with a made-up couple. Ready for your own shows? Start over and link Trakt."))}</p>
       <div class="row2"><button class="btn primary" type="button" id="demoExit">${esc(tx("Use my own shows"))}</button></div>`;
     host.prepend(card); card.querySelector("#demoExit").onclick = exitDemo;
   }
@@ -700,7 +700,7 @@ function exitDemo() { // back to a clean start; language, country and look stay
 function demoBar() {
   if (!DEMO() || document.getElementById("demoBar")) return;
   const bar = document.createElement("div"); bar.id = "demoBar"; bar.className = "updbar";
-  bar.innerHTML = `<div><strong>${esc(tx("Sample data"))}</strong><span class="small muted">${esc(tx("You're looking around with a made-up couple. Nothing is saved to Trakt."))}</span></div>`;
+  bar.innerHTML = `<div><strong>${esc(tx("Demo"))}</strong><span class="small muted">${esc(tx("You're trying the app with a made-up couple. Nothing is saved to Trakt."))}</span></div>`;
   const b = document.createElement("button"); b.className = "btn primary"; b.type = "button"; b.textContent = tx("Use my own shows"); b.onclick = exitDemo;
   bar.appendChild(b); document.querySelector(".wrap").prepend(bar);
 }
@@ -722,7 +722,7 @@ function welcome() {
         <label>${esc(tx("Language"))}${sel("wLang", I18N.langs, I18N.lang)}</label>
         <label>${esc(tx("Country for streaming services"))}${sel("wCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
         <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Get started"))}</button>
-        <button class="btn ghost wdemo" type="button" id="wDemo">${esc(tx("Look around first, with sample data"))}</button>${dots}</div>`;
+        <button class="btn ghost wdemo" type="button" id="wDemo">${esc(tx("Try the demo first, no Trakt needed"))}</button>${dots}</div>`;
       $("#wLang").onchange = e => { ls.set("totc.lang", e.target.value); location.reload(); };
       $("#wCountry").onchange = e => ls.set("totc.country", e.target.value);
       $("#wNext").onclick = () => { ls.set("totc.country", $("#wCountry").value); step = 1; render(); };
