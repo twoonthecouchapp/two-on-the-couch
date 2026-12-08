@@ -26,7 +26,9 @@
       "Making tea. Or wine…", "Dimming the lights…", "Letting {a} and {b} choose. This may take a while…", "One last bathroom break before the episode…",
       "Pretending we'll go to bed after this one…", "Arguing whether that ending made sense…", "Pausing because {a} needs a snack…",
       "Swearing we'll finish the show we abandoned last year…", "Checking if {b} has secretly watched ahead…", "Scrolling past the same five shows again…",
-      "Saying 'you choose' for the third time…", "Vetoing the documentary…", "Counting the episodes we still have to go…"],
+      "Saying 'you choose' for the third time…", "Vetoing the documentary…", "Counting the episodes we still have to go…",
+      "Comparing your tastes. Interesting…", "Predicting {b}'s score…", "Shuffling the swipe stack…", "Looking for a match on the couch…",
+      "Making room on the couch for two…", "Writing a recap without spoilers…", "Keeping score so nobody else has to…", "Calculating how much {a} will like this one…"],
     nl: ["De afstandsbediening onder de bank vandaan vissen…", "Energierekening betalen voor de binge…", "{b} overtuigen dat het écht nog maar één aflevering is…",
       "Popcorn in de magnetron…", "Ruzie over de dekens beslechten…", "Netflix laten weten dat we nog kijken…", "{a} wakker maken na de intro…",
       "Spoilers van collega's wegfilteren…", "De tv aanslingeren…", "Chips in een bakje doen (niet uit de zak!)…", "Ondertiteling aan. Nee, uit. Nee, toch aan…",
@@ -34,7 +36,9 @@
       "Thee zetten. Of toch wijn…", "De lampjes dimmen…", "{a} en {b} laten kiezen. Dit kan even duren…", "Nog één keer naar de wc vóór de aflevering…",
       "Doen alsof we na deze echt gaan slapen…", "Discussiëren of dat einde nou klopte…", "Even pauzeren want {a} wil iets lekkers…",
       "Zweren dat we die serie van vorig jaar nog afkijken…", "Checken of {b} stiekem verder heeft gekeken…", "Weer langs dezelfde vijf series scrollen…",
-      "Voor de derde keer 'kies jij maar' zeggen…", "De documentaire wegstemmen…", "Tellen hoeveel afleveringen we nog te gaan hebben…"]};
+      "Voor de derde keer 'kies jij maar' zeggen…", "De documentaire wegstemmen…", "Tellen hoeveel afleveringen we nog te gaan hebben…",
+      "Jullie smaak vergelijken. Interessant…", "Het cijfer van {b} voorspellen…", "De swipestapel schudden…", "Een match zoeken op de bank…",
+      "Ruimte maken op de bank voor twee…", "Een samenvatting zonder spoilers schrijven…", "De score bijhouden zodat niemand anders het hoeft…", "Uitrekenen hoeveel {a} deze gaat waarderen…"]};
   /* countries for streaming availability (TMDB / JustWatch regions) */
   const ANY = ["US", "GB", "NL", "CA", "AU", "DE", "FR", "ES"];   // "ALL": no specific country, the big markets combined (for travellers)
   const COUNTRIES = ["ALL", "US", "GB", "CA", "AU", "NZ", "IE", "NL", "BE", "DE", "AT", "CH", "FR", "ES", "IT", "PT", "SE", "NO", "DK", "FI", "PL", "BR", "MX", "AR", "IN", "ZA", "JP", "KR", "SG"];
