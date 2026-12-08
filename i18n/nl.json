@@ -453,5 +453,7 @@
   "In Safari, tap Share and then Add to Home Screen. It then opens like a normal app.": "Tik in Safari op Deel en dan op Zet op beginscherm. Dan opent hij als een gewone app.",
   "On Android?": "Op Android?",
   "The app works better than this web version: it can send notifications.": "De app werkt beter dan deze webversie: hij kan je ook meldingen sturen.",
-  "Get the app": "Download de app"
+  "Get the app": "Download de app",
+  "Android: {url}": "Android: {url}",
+  "iPhone or computer: {url}": "iPhone of computer: {url}"
 }

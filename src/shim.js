@@ -583,7 +583,10 @@ function bindCouch(root, after) {
     try { const db = await getDb(); await db.doc("meta/couch").merge({sep: v}); if (v) { await publishSeen(); runSync(); } else await unpublishSeen(); }
     catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); }
   };
-  on("hhShare", async () => { const hh = ls.get("totc.hh"); const text = tx("Join me on Two on the Couch with code {code}", {code: fmtCode(hh.code)});
+  on("hhShare", async () => { const hh = ls.get("totc.hh"); const web = WEBAPP ? location.origin : CFG.webUrl;
+    const text = [tx("Join me on Two on the Couch with code {code}", {code: fmtCode(hh.code)}),
+      CFG.githubRepo && !PLAY ? tx("Android: {url}", {url: `https://github.com/${CFG.githubRepo}/releases/latest`}) : "",
+      web ? tx("iPhone or computer: {url}", {url: web}) : ""].filter(Boolean).join("\n");
     try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toastApp(tx("Code copied")); } } catch (e) {} });
 }
 async function renderAppSettings() {

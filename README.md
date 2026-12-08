@@ -24,6 +24,8 @@ Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) a
 
 Download the latest APK from [Releases](../../releases) and open it on your Android phone (allow installing from your browser when asked). The app tells you when there's a new version.
 
+**iPhone or computer?** Use the web version: [two-on-the-couch.twoonthecouch-app.workers.dev](https://two-on-the-couch.twoonthecouch-app.workers.dev). On an iPhone, open it in Safari, tap Share and then *Add to Home Screen*. It works with the same couch as the Android app, so one of you can use Android and the other an iPhone.
+
 ## Build it yourself
 
 You need Node 20+, Python 3, the Android SDK (platform 36) and Gradle 8.
@@ -38,6 +40,8 @@ cd android && gradle assembleRelease # sign with your own keystore (android/keys
 
 `python3 release.py 1.2.3` does all of that, and first runs the screen check in `tools/qa.py` (every screen in light and dark, normal and largest text, English and Dutch; it stops the build on layout problems, script errors, a failing refresh or check-offs that don't reach Trakt).
 
+Other builds: `python3 release.py 1.2.3 --play` makes a Google Play bundle (no GitHub update check, no tip link). `TOTC_STORE=web python3 build_app.py` builds the web version; `npx wrangler deploy` puts it on Cloudflare Workers (`wrangler.jsonc`), where `worker/index.js` serves it and adds the TMDB key on the server (set it with `npx wrangler secret put TMDB_KEY`).
+
 Project layout:
 
 | Path | What |
@@ -48,6 +52,7 @@ Project layout:
 | `src/runner.js` | background check for new episodes |
 | `i18n/nl.json` | Dutch translation, keyed by the English text. Add a language by adding `i18n/<code>.json` |
 | `firestore.rules` | who may read and write what |
+| `worker/` | the web version's server: serves `www/` and passes TMDB requests on with the key |
 | `tools/` | screen check, icon generator |
 
 ## Credits
