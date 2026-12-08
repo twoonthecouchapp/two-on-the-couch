@@ -448,5 +448,10 @@
   "Scores": "Scores",
   "Linked as {name}. Check-offs and the watchlist go straight to Trakt.": "Gekoppeld als {name}. Afvinken en de watchlist gaan direct naar Trakt.",
   "Show fewer": "Minder tonen",
-  "+{n} more": "+{n} meer"
+  "+{n} more": "+{n} meer",
+  "Put it on your home screen": "Zet hem op je beginscherm",
+  "In Safari, tap Share and then Add to Home Screen. It then opens like a normal app.": "Tik in Safari op Deel en dan op Zet op beginscherm. Dan opent hij als een gewone app.",
+  "On Android?": "Op Android?",
+  "The app works better than this web version: it can send notifications.": "De app werkt beter dan deze webversie: hij kan je ook meldingen sturen.",
+  "Get the app": "Download de app"
 }

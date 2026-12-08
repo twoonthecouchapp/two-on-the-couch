@@ -91,6 +91,7 @@ function localDb() {
 let fb = null; // {app, auth, fs}
 const CFG = window.TOTC_CONFIG || {};
 const PLAY = CFG.store === "play"; // Google Play build: Play handles updates, no outside tip links
+const WEBAPP = !NATIVE && CFG.store === "web"; // web version (iPhone and browsers)
 function firebaseConfig() { return CFG.firebase && CFG.firebase.apiKey ? CFG.firebase : null; }
 function initFirebase() {
   const cfg = firebaseConfig(); if (!cfg || fb) return fb;
@@ -449,6 +450,23 @@ async function checkUpdate(force) {
     if (newer(r.data.tag_name, info.version)) { updInfo = {version: r.data.tag_name.replace(/^v/, ""), url: apk ? apk.browser_download_url : r.data.html_url, page: r.data.html_url}; showUpdBar(); }
   } catch (e) { console.warn("update", e); }
 }
+/* Web version: a one-time tip to put the app on the home screen (iPhone), or to get the real app (Android). */
+function installHint() {
+  if (!WEBAPP || ls.get("totc.hintDone")) return;
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if (standalone) return;
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/.test(ua);
+  if (!ios && !android) return;
+  const bar = document.createElement("div"); bar.id = "installBar"; bar.className = "updbar";
+  bar.innerHTML = ios
+    ? `<div><strong>${esc(tx("Put it on your home screen"))}</strong><span class="small muted">${esc(tx("In Safari, tap Share and then Add to Home Screen. It then opens like a normal app."))}</span></div>`
+    : `<div><strong>${esc(tx("On Android?"))}</strong><span class="small muted">${esc(tx("The app works better than this web version: it can send notifications."))}</span></div>` +
+      (CFG.githubRepo ? `<a class="btn primary" href="https://github.com/${esc(CFG.githubRepo)}/releases/latest" target="_blank" rel="noopener">${esc(tx("Get the app"))}</a>` : "");
+  const x = document.createElement("button"); x.className = "btn ghost"; x.type = "button"; x.textContent = tx("Close");
+  x.addEventListener("click", () => { ls.set("totc.hintDone", true); bar.remove(); });
+  bar.appendChild(x);
+  document.querySelector(".wrap").prepend(bar);
+}
 function showUpdBar() {
   let bar = document.getElementById("updBar");
   if (!bar) { bar = document.createElement("div"); bar.id = "updBar"; bar.className = "updbar"; document.querySelector(".wrap").prepend(bar); }
@@ -720,6 +738,10 @@ async function boot() {
     if (Date.now() - ref > 20 * 3600e3) runRefresh(false); else runNotify(false);
   }
   if (NATIVE) App.addListener("resume", () => { if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); else runNotify(false); });
+  if (!NATIVE) document.addEventListener("visibilitychange", () => { // web version: catch up when the page comes back, like resume in the app
+    if (document.visibilityState !== "visible") return;
+    if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); });
+  setTimeout(installHint, 2500);
   if (ls.get("totc.refreshNow")) { ls.set("totc.refreshNow", false); setTimeout(() => runRefresh(true), 600); }
   // Android back button: close what is open (sheet, overlay, settings), then go back to Tonight, then leave the app
   if (NATIVE) App.addListener("backButton", () => {

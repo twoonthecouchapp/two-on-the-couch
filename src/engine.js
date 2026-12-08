@@ -63,7 +63,8 @@
       return out;
     }
     async function tmdb(path) {
-      const url = `https://api.themoviedb.org/3${path}${path.includes("?") ? "&" : "?"}api_key=${TMDB_KEY}`;
+      const url = CFG.tmdbProxy ? CFG.tmdbProxy + path  // web version: the server adds the key
+        : `https://api.themoviedb.org/3${path}${path.includes("?") ? "&" : "?"}api_key=${TMDB_KEY}`;
       for (let i = 0; i < 3; i++) {
         try {
           const r = await io.http("GET", url, {"User-Agent": UA}, null);
