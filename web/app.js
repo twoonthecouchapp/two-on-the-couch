@@ -131,7 +131,7 @@ async function openEps(id){
     const nxt=EPS.seasons.find(s=>s.n>far[0]||(s.n===far[0]&&s.eps.some(e=>e.n>far[1])));
     EPS.S=nxt?nxt.n:(EPS.seasons.length?EPS.seasons[EPS.seasons.length-1].n:1);
     renderEps();
-  }catch(e){$("#epList").innerHTML='<p class="small muted">'+esc(tx("Couldn't load right now ({why}). Try again in a moment.",{why:e.message}))+'</p>';}
+  }catch(e){$("#epList").innerHTML='<p class="small muted">'+esc(loadErr(e))+'</p>';}
 }
 function closeEps(){$("#epSheet").hidden=true;document.body.style.overflow="";EPS.sid=null;}
 function renderEps(){
@@ -451,6 +451,8 @@ function renderRecs(){
 }
 
 /* ---------- vanavond ---------- */
+/* A friendly message for failed loads: no "Failed to fetch" jargon when the phone is just offline. */
+function loadErr(e){const m=String(e&&e.message||e);return /resolve host|No address associated|Failed to connect|Failed to fetch|timed? ?out|Network|ENOTFOUND|SocketException|Load failed/i.test(m)?tx("Can't reach Trakt. Check your connection and try again."):tx("Couldn't load right now ({why}). Try again in a moment.",{why:m});}
 function allProviders(){const cnt={};for(const id in META)for(const p of (META[id].pv||[]))cnt[p]=(cnt[p]||0)+1;return Object.entries(cnt).filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);}
 function eligibleWatch(s,who){
   const ra=S.r.a[s.id],rb=S.r.b[s.id];
@@ -464,7 +466,9 @@ function renderTonight(){
   for(const b of document.querySelectorAll("#tTime button"))b.setAttribute("aria-pressed",+b.dataset.t===UI.tTime);
   $("#tMood").innerHTML=MOODS.map(m=>'<button type="button" data-mood="'+m.k+'" aria-pressed="'+(m.k===UI.tMood)+'">'+m.l+'</button>').join("");
   const cur=new Set(S.services||[]);
-  $("#svcChips").innerHTML=allProviders().map(p=>'<button type="button" data-svc="'+esc(p)+'" aria-pressed="'+cur.has(p)+'">'+esc(p)+'</button>').join("");
+  const svcAll=allProviders(),SVC_TOP=8,svcShow=UI.svcAll?svcAll:svcAll.filter((p,i)=>i<SVC_TOP||cur.has(p)),svcHid=svcAll.length-svcShow.length;
+  $("#svcChips").innerHTML=svcShow.map(p=>'<button type="button" data-svc="'+esc(p)+'" aria-pressed="'+cur.has(p)+'">'+esc(p)+'</button>').join("")+
+    (svcHid>0||UI.svcAll&&svcAll.length>SVC_TOP?'<button type="button" class="svcmore" id="svcMore" aria-expanded="'+!!UI.svcAll+'">'+(UI.svcAll?tx("Show fewer"):tx("+{n} more",{n:svcHid}))+'</button>':"");
   const hasSvc=S.services&&S.services.length;
   $("#svcHint").textContent=tx("Just a highlight: your services are marked in orange. Recommendations always come from every service.");
   $("#tAll").closest("label").hidden=true;
@@ -754,6 +758,7 @@ document.addEventListener("click",e=>{
   if(b.id==="fBtn"){UI.fOpen=!UI.fOpen;renderTonight();return}
   if(b.closest("#tTime")){UI.tTime=+b.dataset.t;UI.tPage=0;UI.tSel=null;lsSet("totc.tTime",String(UI.tTime));renderTonight();return}
   if(b.dataset.mood){UI.tMood=b.dataset.mood;UI.tPage=0;UI.tSel=null;lsSet("totc.tMood",UI.tMood);renderTonight();return}
+  if(b.id==="svcMore"){UI.svcAll=!UI.svcAll;renderTonight();return}
   if(b.dataset.svc){const cur=new Set(S.services||[]);cur.has(b.dataset.svc)?cur.delete(b.dataset.svc):cur.add(b.dataset.svc);S.services=[...cur];UI.tSel=null;saveServices();return}
   if(b.id==="tMore"||b.id==="tNext"){UI.tPage++;UI.tSel=null;renderTonight();return}
   if(b.getAttribute("role")==="tab"){setTab(b.getAttribute("aria-controls"));return}
@@ -814,7 +819,7 @@ async function runFind(q,mode){
     renderFind();
     if(I18N.lang!=="en")await Promise.all(FINDRES.map(async o=>{if(NLTXT.has(o.id))return;try{const t=await traktGet("/shows/"+o.id+"/translations/"+I18N.lang);const nl=(t||[]).find(x=>x.overview);NLTXT.set(o.id,nl?nl.overview:"");}catch(e){NLTXT.set(o.id,"");}}));
     if(seq===findSeq)renderFind();
-  }catch(e){if(seq===findSeq){$("#findNote").textContent=tx("Couldn't load right now ({why}). Try again in a moment.",{why:e.message});}}
+  }catch(e){if(seq===findSeq){$("#findNote").textContent=loadErr(e);}}
 }
 function findState(o){
   const k=o.known;

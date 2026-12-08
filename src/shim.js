@@ -571,6 +571,7 @@ function bindCouch(root, after) {
 async function renderAppSettings() {
   const host = $("#appSettings"); if (!host) return;
   const linkedNow = await E.linked();
+  if (linkedNow && !ls.get("totc.slug")) mySlug().catch(() => {}); // name shows next time settings open
   const hh = ls.get("totc.hh");
   let notifOk = false; if (NATIVE) { try { notifOk = (await LocalNotifications.checkPermissions()).display === "granted"; } catch (e) {} }
   let icon = null; if (NATIVE) { try { icon = (await SaIcon.get()).icon; } catch (e) {} }
@@ -579,7 +580,7 @@ async function renderAppSettings() {
   const refAt = ls.get("totc.refAt");
   host.innerHTML = `
     <div class="appset"><h3>Trakt</h3>
-      <p class="small muted">${esc(linkedNow ? tx("Linked. Check-offs and the watchlist go straight to Trakt.") : tx("Not linked yet. Needed for refreshing, checking off and the watchlist."))}</p>
+      <p class="small muted">${esc(linkedNow ? (ls.get("totc.slug") ? tx("Linked as {name}. Check-offs and the watchlist go straight to Trakt.", { name: ls.get("totc.slug") }) : tx("Linked. Check-offs and the watchlist go straight to Trakt.")) : tx("Not linked yet. Needed for refreshing, checking off and the watchlist."))}</p>
       <div id="traktCode"></div>
       <div class="row2">${linkedNow ? `<button class="btn" type="button" id="trUnlink">${esc(tx("Unlink"))}</button>` : `<button class="btn primary" type="button" id="trLink">${esc(tx("Link Trakt"))}</button>`}</div>
     </div>

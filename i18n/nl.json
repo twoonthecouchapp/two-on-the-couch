@@ -445,5 +445,8 @@
   "Score per genre": "Scores per genre",
   "Season": "Seizoen",
   "Filter": "Filteren",
-  "Scores": "Scores"
+  "Scores": "Scores",
+  "Linked as {name}. Check-offs and the watchlist go straight to Trakt.": "Gekoppeld als {name}. Afvinken en de watchlist gaan direct naar Trakt.",
+  "Show fewer": "Minder tonen",
+  "+{n} more": "+{n} meer"
 }
