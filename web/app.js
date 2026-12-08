@@ -53,7 +53,7 @@ function saveServices(){
 }
 async function initDb(){
   db=await window.SAApp.db();
-  db.doc("meta/services").onSnapshot(s=>{if(s.exists){const d=s.data();S.services=Array.isArray(d.list)?d.list:null;}renderTonight();renderRecs();},()=>{});
+  db.doc("meta/services").onSnapshot(s=>{if(s.exists){const d=s.data();S.services=Array.isArray(d.list)?d.list:null;svcFix();}renderTonight();renderRecs();},()=>{});
   db.collection("ratings").onSnapshot(q=>{
     const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&(x.p==="a"||x.p==="b"))r[x.p][x.id]=x.s;}
     S.r=r;liveRatings=true;renderHead();renderRate();renderStart();scheduleRetune();
@@ -260,6 +260,9 @@ function shortDate(s){if(!s)return"";const [y,m,d]=s.split("-").map(Number);retu
 function daysSince(s){if(!s)return 9999;return Math.floor((TODAY-new Date(s+"T12:00:00"))/864e5);}
 function provs(id){return (META[id]&&META[id].pv)||[];}
 function runtime(id){return META[id]&&META[id].rt||null;}
+/* chosen services may come from the welcome list; match them to the names in the data (Apple TV+ = Apple TV, Paramount Plus = Paramount+) */
+const svcKey=n=>String(n).toLowerCase().replace(/\s*(\+|plus)$/,"").replace(/\s+/g," ").trim();
+function svcFix(){if(!S.services||!S.services.length)return;const all=allProviders();if(!all.length)return;const m=new Map(all.map(p=>[svcKey(p),p]));const fixed=S.services.map(n=>m.get(svcKey(n))||n);if(fixed.some((n,i)=>n!==S.services[i]))S.services=[...new Set(fixed)];}
 function onMine(id){const pv=provs(id);if(!pv.length)return false;if(!S.services||!S.services.length)return true;return pv.some(p=>S.services.includes(p));}
 
 /* watch status based on Trakt: watched episodes versus aired */

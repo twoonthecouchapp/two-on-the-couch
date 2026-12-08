@@ -535,3 +535,6 @@ body.insettings nav.tabs button[aria-selected="true"]{background:none;border-col
 #tWho .dot.b{margin-right:6px}
 .wdemo{width:100%;margin-top:8px}
 #demoBar .btn{white-space:nowrap}
+.wsvc{margin:6px 0 4px}
+.wtip{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--raise);margin:6px 0;text-align:left}
+.wtip span{color:var(--muted);font-size:0.875rem}

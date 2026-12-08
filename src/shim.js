@@ -705,6 +705,17 @@ function demoBar() {
   bar.appendChild(b); document.querySelector(".wrap").prepend(bar);
 }
 
+/* the usual streaming services per country, for the welcome screen (names as TMDB uses them) */
+function svcChoices(cc) {
+  const base = ["Netflix", "Prime Video", "Disney+", "HBO Max", "Apple TV+"];
+  const more = {NL: ["Videoland", "NPO Start", "SkyShowtime", "Viaplay"], BE: ["Streamz", "VRT MAX", "SkyShowtime", "Viaplay"],
+    US: ["Hulu", "Peacock", "Paramount+"], GB: ["NOW", "BBC iPlayer", "ITVX", "Paramount+"], IE: ["NOW", "Paramount+"],
+    CA: ["Crave", "Paramount+"], AU: ["Stan", "Binge", "Paramount+"], DE: ["RTL+", "Joyn", "Paramount+"], AT: ["RTL+", "Joyn"], CH: ["Paramount+"],
+    FR: ["Canal+", "Paramount+"], ES: ["Movistar Plus+", "SkyShowtime"], IT: ["NOW", "Paramount+"], SE: ["Viaplay", "SkyShowtime"], NO: ["Viaplay", "SkyShowtime"],
+    DK: ["Viaplay", "SkyShowtime"], FI: ["Viaplay", "SkyShowtime"], PL: ["SkyShowtime", "Canal+"], ALL: ["Paramount+", "Hulu", "Peacock", "SkyShowtime"]};
+  return base.concat(more[cc] || ["Paramount+"]);
+}
+
 /* first start: language, Trakt, couch, names */
 function welcome() {
   const w = document.createElement("div"); w.className = "welcome"; w.id = "welcome"; w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true");
@@ -715,7 +726,7 @@ function welcome() {
     if ((await E.linked()) && !ls.get("totc.refAt")) ls.set("totc.refreshNow", true);
     location.reload(); };
   const render = async () => {
-    const dots = `<div class="wdots" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>`;
+    const dots = `<div class="wdots" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>`;
     if (step === 0) {
       w.innerHTML = `<div class="wcard"><img class="wlogo" src="icons/standaard.png" alt="" width="88" height="88"><h1>Two on the <span>Couch</span></h1>
         <p class="wlead">${esc(tx("Stop scrolling, start watching. Pick shows together, keep track of where you are, and see what you both love."))}</p>
@@ -742,6 +753,24 @@ function welcome() {
         <button class="btn${hh ? " primary" : ""} wnext" type="button" id="wNext">${esc(hh ? tx("Next") : tx("Just me for now"))}</button>${dots}</div>`;
       bindCouch(w, () => render());
       $("#wNext").onclick = () => { step = 3; render(); };
+    } else if (step === 3) {
+      const db = await getDb(); let cur = [];
+      try { cur = await new Promise(res => { const off = db.doc("meta/services").onSnapshot(sn => { off && off(); res(sn.exists && Array.isArray(sn.data().list) ? sn.data().list : []); }); }); } catch (e) {}
+      const list = svcChoices(ls.get("totc.country") || I18N.country); const picked = new Set(cur);
+      w.innerHTML = `<div class="wcard"><h2>${esc(tx("Your streaming services"))}</h2>
+        <p class="wlead">${esc(tx("Which ones do you have? Tips you can watch right away get marked. You can change this later under Filters."))}</p>
+        <div class="chipsel wsvc" id="wSvc">${list.map(n => `<button type="button" data-svc="${esc(n)}" aria-pressed="${picked.has(n)}">${esc(n)}</button>`).join("")}</div>
+        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${dots}</div>`;
+      w.querySelector("#wSvc").onclick = e => { const b = e.target.closest("button[data-svc]"); if (!b) return; const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); on ? picked.add(b.dataset.svc) : picked.delete(b.dataset.svc); };
+      $("#wNext").onclick = async () => { try { await db.doc("meta/services").set({list: [...picked], at: Date.now()}); } catch (e) {} step = 4; render(); };
+    } else if (step === 5) {
+      const card = (t, d) => `<div class="wtip"><strong>${esc(t)}</strong><span>${esc(d)}</span></div>`;
+      w.innerHTML = `<div class="wcard"><h2>${esc(tx("You're all set"))}</h2>
+        ${card(tx("Tonight"), tx("Your next episodes, and one pick for the two of you. Tap a show for a short recap of where you were."))}
+        ${card(tx("Us"), tx("Rate shows you've both seen. The more you rate, the better the picks."))}
+        ${card(tx("For you"), tx("Suggestions with the score each of you would probably give."))}
+        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Let's watch"))}</button>${dots}</div>`;
+      $("#wNext").onclick = () => close();
     } else {
       const seat = (ls.get("totc.hh") || {}).seat || "a";
       const you = seat === "a" ? "inA" : "inB", them = seat === "a" ? "inB" : "inA";
@@ -750,11 +779,11 @@ function welcome() {
         <p class="wlead">${esc(tx("Names stay on this phone. They're only used to show who rated what."))}</p>
         <label>${esc(tx("Your name"))}<input type="text" id="wYou" maxlength="20" value="${esc(nm(seat === "a" ? "totc.nameA" : "totc.nameB"))}"></label>
         <label>${esc(tx("Your partner's name"))}<input type="text" id="wThem" maxlength="20" value="${esc(nm(seat === "a" ? "totc.nameB" : "totc.nameA"))}"></label>
-        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Let's watch"))}</button>${dots}</div>`;
+        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${dots}</div>`;
       $("#wNext").onclick = () => {
         const y = $("#wYou").value.trim(), t = $("#wThem").value.trim();
         try { if (y) localStorage.setItem(seat === "a" ? "totc.nameA" : "totc.nameB", y); if (t) localStorage.setItem(seat === "a" ? "totc.nameB" : "totc.nameA", t); } catch (e) {}
-        close();
+        step = 5; render();
       };
     }
   };
