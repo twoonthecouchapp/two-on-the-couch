@@ -16,7 +16,7 @@ cfgp = os.environ.get("TOTC_CONFIG_FILE") or os.path.join(ROOT, "config.json")
 cfg = json.load(open(cfgp if os.path.exists(cfgp) else os.path.join(ROOT, "config.example.json")))
 if os.environ.get("TOTC_CONFIG_JSON"): cfg = json.loads(os.environ["TOTC_CONFIG_JSON"])  # e.g. set on the web host
 WEBAPP = os.environ.get("TOTC_STORE") == "web"
-if WEBAPP:  # web version (iPhone & browsers): the TMDB key stays on the server, behind functions/api/tmdb
+if WEBAPP:  # web version (iPhone & browsers): the TMDB key stays on the server, behind worker/index.js
     cfg["store"] = "web"; cfg["tmdbProxy"] = "/api/tmdb"; cfg.pop("tmdbKey", None)
 if os.environ.get("TOTC_STORE") == "play": cfg["store"] = "play"  # Google Play build
 if os.environ.get("TOTC_EMULATOR"): cfg.setdefault("firebase", {})["emulator"] = True  # tests only

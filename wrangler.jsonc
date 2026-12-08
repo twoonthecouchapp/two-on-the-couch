@@ -1,0 +1,7 @@
+// Web version on Cloudflare Workers. Build first: TOTC_STORE=web python3 build_app.py
+{
+  "name": "two-on-the-couch",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./www", "binding": "ASSETS", "run_worker_first": ["/api/*"] }
+}
