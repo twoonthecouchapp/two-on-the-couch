@@ -455,5 +455,11 @@
   "The app works better than this web version: it can send notifications.": "De app werkt beter dan deze webversie: hij kan je ook meldingen sturen.",
   "Get the app": "Download de app",
   "Android: {url}": "Android: {url}",
-  "iPhone or computer: {url}": "iPhone of computer: {url}"
+  "iPhone or computer: {url}": "iPhone of computer: {url}",
+  "Look around first, with sample data": "Eerst rondkijken, met voorbeelddata",
+  "Sample data": "Voorbeelddata",
+  "You're looking around with a made-up couple. Nothing is saved to Trakt.": "Je kijkt rond met een verzonnen stel. Er gaat niets naar Trakt.",
+  "Use my own shows": "Mijn eigen series gebruiken",
+  "This is sample data. Tap Use my own shows to link Trakt.": "Dit is voorbeelddata. Tik op Mijn eigen series gebruiken om Trakt te koppelen.",
+  "You're looking around with a made-up couple. Ready for your own shows? Start over and link Trakt.": "Je kijkt rond met een verzonnen stel. Klaar voor je eigen series? Begin opnieuw en koppel Trakt."
 }

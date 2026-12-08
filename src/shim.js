@@ -190,6 +190,7 @@ async function migrateLocal(hid) {
 function liveRatings(docs) { const r = {a: {}, b: {}}; for (const x of docs) if (x && (x.p === "a" || x.p === "b") && x.s >= 0) r[x.p][x.id] = x.s; return r; }
 let busy = false;
 async function runRefresh(full) {
+  if (DEMO()) { toastApp(tx("This is sample data. Tap Use my own shows to link Trakt.")); return; }
   if (busy) return; busy = true;
   const db = await getDb();
   try {
@@ -281,6 +282,7 @@ const mineDone = x => { const me = ls.get("totc.slug"); return !!(me && x.to && 
 const pendingQ = () => TK.some(t => t.status === "wacht" && !mineDone(t)) || WL.some(w => (w.status === "wacht" || w.status === "verwijder") && !mineDone(w));
 let syncing = false;
 async function runSync() {
+  if (DEMO()) return; // sample data: check-offs stay on this phone
   if (syncing) return; syncing = true;
   try {
     await watchQueues(); await watchCouch();
@@ -643,6 +645,15 @@ async function renderAppSettings() {
       <p class="small muted">${esc(tx("Two on the Couch is free and open source, with no ads. Show data from Trakt; streaming services, runtimes and artwork from TMDB. Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB."))}</p>
       <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div></div>`;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
+  if (DEMO()) { // sample data: no Trakt, couch or imports; one way out instead
+    const tr = host.querySelector("#traktCode"); if (tr) tr.closest(".appset").remove();
+    const cs = host.querySelector("#couchSet"); if (cs) cs.remove();
+    host.querySelectorAll("#nfBox, #impTxt, #fullRef").forEach(el => (el.closest("details") || el).remove());
+    const card = document.createElement("div"); card.className = "appset";
+    card.innerHTML = `<h3>${esc(tx("Sample data"))}</h3><p class="small muted">${esc(tx("You're looking around with a made-up couple. Ready for your own shows? Start over and link Trakt."))}</p>
+      <div class="row2"><button class="btn primary" type="button" id="demoExit">${esc(tx("Use my own shows"))}</button></div>`;
+    host.prepend(card); card.querySelector("#demoExit").onclick = exitDemo;
+  }
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
   on("trLink", () => { const lb = host.querySelector("#trLink"); linkTrakt(host.querySelector("#traktCode"), () => { renderAppSettings(); if (!ls.get("totc.refAt")) runRefresh(false); }, lb); });
   on("trUnlink", async () => { await E.unlink(); ls.set("totc.slug", null); renderAppSettings(); });
@@ -673,6 +684,27 @@ async function renderAppSettings() {
   if (NATIVE) App.getInfo().then(i => { const v = document.getElementById("appVer"); if (v && !v.textContent) v.textContent = tx("Version {v}", {v: i.version}); }).catch(() => {});
 }
 
+/* ---------- demo: look around with a made-up couple, without Trakt ---------- */
+const DEMO = () => !!ls.get("totc.demo");
+async function startDemo() {
+  const d = await (await realFetch("demo/demo.json")).json();
+  ls.set("totc.D", d.D); ls.set("totc.db", d.db); ls.set("totc.demo", true); ls.set("totc.welcomed", true); ls.set("totc.refAt", Date.now());
+  try { localStorage.setItem("totc.nameA", d.names[0]); localStorage.setItem("totc.nameB", d.names[1]); } catch (e) {}
+  location.reload();
+}
+function exitDemo() { // back to a clean start; language, country and look stay
+  const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay"]);
+  try { Object.keys(localStorage).filter(k => k.startsWith("totc.") && !keep.has(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  location.reload();
+}
+function demoBar() {
+  if (!DEMO() || document.getElementById("demoBar")) return;
+  const bar = document.createElement("div"); bar.id = "demoBar"; bar.className = "updbar";
+  bar.innerHTML = `<div><strong>${esc(tx("Sample data"))}</strong><span class="small muted">${esc(tx("You're looking around with a made-up couple. Nothing is saved to Trakt."))}</span></div>`;
+  const b = document.createElement("button"); b.className = "btn primary"; b.type = "button"; b.textContent = tx("Use my own shows"); b.onclick = exitDemo;
+  bar.appendChild(b); document.querySelector(".wrap").prepend(bar);
+}
+
 /* first start: language, Trakt, couch, names */
 function welcome() {
   const w = document.createElement("div"); w.className = "welcome"; w.id = "welcome"; w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true");
@@ -689,10 +721,12 @@ function welcome() {
         <p class="wlead">${esc(tx("Stop scrolling, start watching. Pick shows together, keep track of where you are, and see what you both love."))}</p>
         <label>${esc(tx("Language"))}${sel("wLang", I18N.langs, I18N.lang)}</label>
         <label>${esc(tx("Country for streaming services"))}${sel("wCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
-        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Get started"))}</button>${dots}</div>`;
+        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Get started"))}</button>
+        <button class="btn ghost wdemo" type="button" id="wDemo">${esc(tx("Look around first, with sample data"))}</button>${dots}</div>`;
       $("#wLang").onchange = e => { ls.set("totc.lang", e.target.value); location.reload(); };
       $("#wCountry").onchange = e => ls.set("totc.country", e.target.value);
       $("#wNext").onclick = () => { ls.set("totc.country", $("#wCountry").value); step = 1; render(); };
+      $("#wDemo").onclick = () => { ls.set("totc.country", $("#wCountry").value); startDemo().catch(e => msg(e.message)); };
     } else if (step === 1) {
       const linked = await E.linked();
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Link Trakt"))}</h2>
@@ -744,7 +778,8 @@ async function boot() {
   if (!NATIVE) document.addEventListener("visibilitychange", () => { // web version: catch up when the page comes back, like resume in the app
     if (document.visibilityState !== "visible") return;
     if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); });
-  setTimeout(installHint, 2500);
+  demoBar();
+  if (!DEMO()) setTimeout(installHint, 2500);
   if (ls.get("totc.refreshNow")) { ls.set("totc.refreshNow", false); setTimeout(() => runRefresh(true), 600); }
   // Android back button: close what is open (sheet, overlay, settings), then go back to Tonight, then leave the app
   if (NATIVE) App.addListener("backButton", () => {

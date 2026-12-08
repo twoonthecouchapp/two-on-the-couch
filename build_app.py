@@ -58,6 +58,7 @@ shutil.copy(os.path.join(SRC, "runner.js"), os.path.join(WWW, "runners", "check.
 shutil.copy(os.path.join(SEED, "shows.json"), WWW)
 shutil.copytree(os.path.join(SEED, "p"), os.path.join(WWW, "p")) if os.path.isdir(os.path.join(SEED, "p")) else os.makedirs(os.path.join(WWW, "p"))
 shutil.copytree(os.path.join(WEB, "icons"), os.path.join(WWW, "icons"))
+shutil.copytree(os.path.join(WEB, "demo"), os.path.join(WWW, "demo"))  # sample couple for "look around first"
 shutil.copytree(os.path.join(WEB, "fonts"), os.path.join(WWW, "fonts"), ignore=shutil.ignore_patterns("*.txt"))
 if WEBAPP:
     shutil.copytree(os.path.join(WEB, "pwa"), os.path.join(WWW, "pwa"))

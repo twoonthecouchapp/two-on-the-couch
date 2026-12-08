@@ -484,7 +484,7 @@ function renderTonight(){
   const lastAt=s=>(EP[s.id]&&EP[s.id][4])||s.lw||"";
   cont.sort((x,y)=>(x.st.k==="nieuw"?0:1)-(y.st.k==="nieuw"?0:1)||(lastAt(y.s)>lastAt(x.s)?1:-1));
   const pend=pendingTicks().length;
-  $("#contCount").textContent=(cont.length?tx(cont.length===1?"1 show":"{n} shows",{n:cont.length}):"")+(pend?" · "+tx(pend===1?"1 episode going to Trakt…":"{n} episodes going to Trakt…",{n:pend}):"");
+  $("#contCount").textContent=(cont.length?tx(cont.length===1?"1 show":"{n} shows",{n:cont.length}):"")+(pend&&!lsGet("totc.demo",false)?" · "+tx(pend===1?"1 episode going to Trakt…":"{n} episodes going to Trakt…",{n:pend}):"");
   const pcard=({s,st})=>{const pct=st.ae?Math.round(st.u/st.ae*100):0;const pv=firstWhere(s.id);
     const old=st.k==="gestopt"||st.k==="achter";
     const show="https://app.trakt.tv/shows/"+encodeURIComponent(s.sl);
