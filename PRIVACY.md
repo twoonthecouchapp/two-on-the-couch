@@ -20,7 +20,7 @@ If you start or join a couch, the app signs in to Firebase (Google) **anonymousl
 Names are **not** stored on the server; they stay on each phone. Leaving the couch in the settings removes your phone from it.
 
 ## Anonymous count
-Once a day the app adds 1 to a counter for that date (`stats/<date> → n`), so we can see roughly how many people use the app. Nothing else is stored with it: no ID, no device, no location. You can turn this off in Settings → Language and region.
+Once a day the app adds 1 to a counter for that date (`stats/<date> → n`), so we can see roughly how many people use the app. Nothing else is stored with it: no ID, no device, no location. You can turn this off in Settings → Data.
 
 ## Updates
 The version from GitHub checks GitHub once every few hours for a newer release. GitHub sees that request like any web request. The Google Play version doesn't do this; Google Play handles its updates.
