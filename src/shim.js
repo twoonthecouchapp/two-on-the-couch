@@ -591,6 +591,8 @@ function bindCouch(root, after) {
       web ? tx("iPhone or computer: {url}", {url: web}) : ""].filter(Boolean).join("\n");
     try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toastApp(tx("Code copied")); } } catch (e) {} });
 }
+const FOLD_OPEN = new Set(); // which folded settings blocks are open, kept across re-renders
+const fold = (id, title, sub, body) => `<details class="appset fold" data-fold="${id}"${FOLD_OPEN.has(id) ? " open" : ""}><summary><span class="fsum"><h3>${esc(title)}</h3>${sub ? `<span class="small muted">${esc(sub)}</span>` : ""}</span></summary>${body}</details>`;
 async function renderAppSettings() {
   const host = $("#appSettings"); if (!host) return;
   const linkedNow = await E.linked();
@@ -612,13 +614,11 @@ async function renderAppSettings() {
     ${NATIVE ? `<div class="appset"><h3>${esc(tx("Notifications"))}</h3>
       <p class="small muted">${esc(notifOk ? tx("On: at 17:30 on days when a show you follow gets a new episode. Works with the app closed.") : tx("Off. Turn on to get a notification for new episodes."))}</p>
       <div class="row2">${notifOk ? `<button class="btn" type="button" id="ntTest">${esc(tx("Check now"))}</button>` : `<button class="btn primary" type="button" id="ntOn">${esc(tx("Turn on notifications"))}</button>`}</div></div>` : ""}
-    <div class="appset"><h3>${esc(tx("Language and region"))}</h3>
+    ${fold("lang", tx("Language and region"), `${(I18N.langs.find(([k]) => k === I18N.lang) || [, ""])[1]} · ${I18N.regionName(I18N.country)}`, `
       <label>${esc(tx("Language"))}${sel("setLang", I18N.langs, I18N.lang)}</label>
       <label>${esc(tx("Country for streaming services"))}${sel("setCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
-      <label class="toggle"><input type="checkbox" id="setCount"${ls.get("totc.count") === false ? "" : " checked"}> ${esc(tx("Count me anonymously (one +1 per day, nothing else)"))}</label>
-      <label>${esc(tx("Skip recommendations that started before"))}${sel("setYear", [[0, tx("Show everything")], [2000, "2000"], [2010, "2010"], [2015, "2015"], [2020, "2020"]], I18N.minYear())}</label>
-    </div>
-    <div class="appset"><h3>${esc(tx("Look on this phone"))}</h3>
+    `)}
+    ${fold("look", tx("Look on this phone"), `${tx({auto: "Auto", dark: "Dark", light: "Light"}[ls.get("totc.theme") || "auto"])} · ${tx({1: "Normal", 1.12: "Larger", 1.25: "Largest"}[ls.get("totc.zoom") || 1] || "Normal")}`, `
       <div class="seg" id="lookTheme" role="group" aria-label="${esc(tx("Theme"))}">${[["auto", tx("Auto")], ["dark", tx("Dark")], ["light", tx("Light")]].map(([k, l]) => `<button type="button" data-look-theme="${k}" aria-pressed="${(ls.get("totc.theme") || "auto") === k}">${esc(l)}</button>`).join("")}</div>
       <div class="seg" id="lookZoom" role="group" aria-label="${esc(tx("Text size"))}">${[[1, tx("Normal")], [1.12, tx("Larger")], [1.25, tx("Largest")]].map(([k, l]) => `<button type="button" data-look-zoom="${k}" aria-pressed="${(ls.get("totc.zoom") || 1) === k}">${esc(l)}</button>`).join("")}</div>
       ${icon ? `<p class="small muted" style="margin-top:4px">${esc(tx("App icon on your home screen"))}</p>
@@ -626,7 +626,9 @@ async function renderAppSettings() {
         return `<button type="button" data-icon="${key}" aria-pressed="${st === k}"><img src="icons/${key}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`; }).join("")}</div>
       ${DOT_STYLES.includes(iconParts(icon)[0]) ? `<div class="icpick dots" role="group" aria-label="${esc(tx("Dot colours"))}">${DOTS.map(([d, l]) => { const key = iconParts(icon)[0] + d;
         return `<button type="button" data-icon="${key}" aria-pressed="${icon === key}"><img src="icons/${key}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`; }).join("")}</div>` : ""}` : ""}
-    </div>
+    `)}
+    ${fold("recs", tx("Recommendations"), I18N.minYear() ? tx("Only shows from {y} on", {y: I18N.minYear()}) : tx("Show everything"), `
+      <label>${esc(tx("Skip recommendations that started before"))}${sel("setYear", [[0, tx("Show everything")], [2000, "2000"], [2010, "2010"], [2015, "2015"], [2020, "2020"]], I18N.minYear())}</label>`)}
     <div class="appset"><h3>${esc(tx("Data"))}</h3>
       <p class="small muted">${esc(refAt ? tx("Last refreshed: {when}.", {when: fmtWhen(refAt)}) : tx("Not refreshed yet."))} ${esc(ls.get("totc.refMsg") || "")}</p>
       <div class="row2"><button class="btn" type="button" id="fullRef">${esc(tx("Refresh now"))}</button>${NATIVE && CFG.githubRepo && !PLAY ? `<button class="btn" type="button" id="updChk">${esc(tx("Check for updates"))}</button>` : ""}</div>
@@ -640,11 +642,14 @@ async function renderAppSettings() {
         <p class="small muted">${esc(tx("Paste scores exported from another app, as JSON: {\"a\":{\"trakt id\":score},\"b\":{…}} with scores 0 to 4."))}</p>
         <textarea id="impTxt" rows="4" placeholder='{"a":{"1390":4},"b":{"1390":3}}'></textarea>
         <div class="row2"><button class="btn" type="button" id="impGo">${esc(tx("Import"))}</button></div></details>
+      <label class="toggle"><input type="checkbox" id="setCount"${ls.get("totc.count") === false ? "" : " checked"}> ${esc(tx("Count me anonymously (one +1 per day, nothing else)"))}</label>
       <p class="small muted" id="appVer"></p></div>
-    <div class="appset"><h3>${esc(tx("About"))}</h3>
+    ${fold("about", tx("About"), "", `
       <p class="small muted">${esc(tx("Two on the Couch is free and open source, with no ads. Show data from Trakt; streaming services, runtimes and artwork from TMDB. Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB."))}</p>
-      <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div></div>`;
+      <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div>`)}`;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
+  { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")} & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`; }
+  for (const d of $("#settings").querySelectorAll("details.appset.fold[data-fold]")) d.ontoggle = () => { if (d.open) FOLD_OPEN.add(d.dataset.fold); else FOLD_OPEN.delete(d.dataset.fold); };
   if (DEMO()) { // sample data: no Trakt, couch or imports; one way out instead
     const tr = host.querySelector("#traktCode"); if (tr) tr.closest(".appset").remove();
     const cs = host.querySelector("#couchSet"); if (cs) cs.remove();

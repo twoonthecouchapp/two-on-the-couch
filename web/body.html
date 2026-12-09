@@ -14,7 +14,7 @@
 
   <div class="settings" id="settings" hidden>
     <div class="sethead"><h2>Settings</h2><button class="btn ghost" type="button" id="setClose">Close</button></div>
-    <div class="appset" id="namesSet"><h3>Names</h3>
+    <details class="appset fold" id="namesSet"><summary><span class="fsum"><h3>Names</h3><span class="small muted" id="namesSum"></span></span></summary>
       <form id="namesForm" style="display:grid;gap:10px">
         <div class="row">
           <label for="inA">Partner 1<input type="text" id="inA" maxlength="20" autocomplete="off"></label>
@@ -22,7 +22,7 @@
         </div>
         <div style="display:flex;gap:10px;align-items:center"><button class="btn" type="submit">Save names</button><span class="small muted" id="saveState"></span></div>
       </form>
-    </div>
+    </details>
   </div>
 
   <nav class="tabs" role="tablist">
