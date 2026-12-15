@@ -27,14 +27,14 @@ Names are **not** stored on the server; they stay on each phone. Leaving the cou
 Once a day the app adds 1 to a counter for that date (`stats/<date> → n`), so we can see roughly how many people use the app. To be allowed to write to the counter, the app signs in to Firebase anonymously, also if you don't use a couch. That gives the phone a random Firebase ID that isn't linked to your name, email or Trakt account, and nothing is stored with the count: no ID, no device, no location. You can turn this off in Settings → Data.
 
 ## Feedback
-You can email twoonthecouch.app@gmail.com, or (from version 1.3.2) tap **Send feedback** in the settings, which opens your own email app. We receive only what you send: your email address and your message. We use it to answer you and improve the app, and don't share it.
+Tap **Send feedback** in the settings, which opens your own email app, or email twoonthecouch.app@gmail.com. We receive only what you send: your email address and your message. We use it to answer you and improve the app, and don't share it.
 
 ## Updates
 The version from GitHub checks GitHub once every few hours for a newer release. GitHub sees that request like any web request. The Google Play version doesn't do this; Google Play handles its updates.
 
 ## Delete everything
-Email twoonthecouch.app@gmail.com with your couch's invite code (Settings → Your couch, like ABCD-2345). Because everything is anonymous, the code is the only way we can find your couch; we delete everything of it from the server (scores, check-offs, swipes, hidden and paused shows, services, the invite code) within 30 days. Please don't post the code in a public GitHub issue: anyone with the code can join your couch. Without a couch, nothing about you is stored on the server.
+In the settings, **Delete couch** removes everything of your couch from the server (scores, check-offs, swipes, hidden and paused shows, services, the invite code), for both phones. **Leave couch** removes only your phone. Then uninstall the app.
 
-In the app, **Leave couch** in the settings removes your phone from the couch. From version 1.3.2, **Delete couch** in the settings removes everything of your couch from the server right away, for both phones. Then uninstall the app.
+Can't use the app any more? Email twoonthecouch.app@gmail.com with your couch's invite code (Settings → Your couch, like ABCD-2345). Because everything is anonymous, the code is the only way we can find your couch; we delete it within 30 days. Please don't post the code in a public GitHub issue: anyone with the code can join your couch. Without a couch, nothing about you is stored on the server.
 
 Questions: email twoonthecouch.app@gmail.com or open an issue on GitHub.
