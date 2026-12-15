@@ -53,7 +53,7 @@ function saveServices(){
 }
 async function initDb(){
   db=await window.SAApp.db();
-  db.doc("meta/services").onSnapshot(s=>{if(s.exists){const d=s.data();S.services=Array.isArray(d.list)?d.list:null;svcFix();}renderTonight();renderRecs();},()=>{});
+  db.doc("meta/services").onSnapshot(s=>{if(s.exists){const d=s.data();S.services=Array.isArray(d.list)?d.list:null;svcFix();}renderTonight();renderRecs();renderSvcCard();},()=>{});
   db.collection("ratings").onSnapshot(q=>{
     const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&(x.p==="a"||x.p==="b"))r[x.p][x.id]=x.s;}
     S.r=r;liveRatings=true;renderHead();renderRate();renderStart();scheduleRetune();
@@ -64,7 +64,7 @@ async function initDb(){
   db.doc("meta/fresh").onSnapshot(s=>{if(s.exists){const d=s.data();FRESH={at:d.at||0,items:d.items||{}};renderTonight();renderRate();}},()=>{});
   db.collection("watch").onSnapshot(q=>{
     const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.sid)m.set(x.sid,{...x,id:d.id});}
-    S.wl=m;invalidateRec&&invalidateRec();renderRecs();renderTonight();if(UI.tab==="find")renderFind();maybeSync(false);
+    S.wl=m;invalidateRec&&invalidateRec();renderRecs();renderTonight();renderSvcCard();if(UI.tab==="find")renderFind();maybeSync(false);
   },()=>{});
   db.collection("paused").onSnapshot(q=>{PAUSED=new Set(q.docs.map(d=>+(d.data()||{}).sid).filter(Boolean));renderTonight();},()=>{});
   db.collection("swipe").onSnapshot(q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.id&&(x.p==="a"||x.p==="b"))m.set(x.p+"_"+x.id,x);}SW.votes=m;renderMatches();if(!$("#sw").hidden)swRender(true);},()=>{});
@@ -98,8 +98,12 @@ function maybeSync(now){
   if(!pendingTicks().length)return;
   clearTimeout(syncT);syncT=setTimeout(()=>window.SAApp.runSync(),now?1500:8000);
 }
+/* without Trakt (and alone, outside the demo) a check-off or watchlist change can never be sent: say so instead of pretending */
+async function canSend(){const A=window.SAApp;if(!A||!A.linked)return true;
+  if(A.demo()||A.inCouch()||await A.linked())return true;
+  toast(esc(tx("Link Trakt first to check off episodes and use the watchlist.")),'<button class="linkbtn" type="button" data-linktrakt="1">'+tx("Link Trakt")+'</button>');return false;}
 async function addTick(sid,s,e){
-  
+  if(!(await canSend()))return false;
   const t={sid,s,e,at:Date.now(),status:"wacht",by:QR.me||"a"};
   const ref=db.collection("ticks").doc();
   TICKS=TICKS.concat([{id:ref.id,...t}]);renderTonight();renderRate();
@@ -188,7 +192,7 @@ function renderFinPicks(){
 }
 function closeFinale(){$("#finSheet").hidden=true;document.body.style.overflow="";FIN=null;}
 async function markUpTo(S,E){
-  const id=EPS.sid;if(!id)return;const far=seenUpTo(id);const c=showById(id);
+  const id=EPS.sid;if(!id)return;if(!(await canSend()))return;const far=seenUpTo(id);const c=showById(id);
   const todo=[];
   for(const s of EPS.seasons)for(const e of s.eps){
     if(s.n>S||(s.n===S&&e.n>E))continue;
@@ -216,6 +220,7 @@ async function undoTick(id,quiet){
 /* ---------- watchlist (shared account: counts for both of you) ---------- */
 function onWl(c){const w=S.wl.get(c.id);if(w)return w.status!=="verwijder"&&w.status!=="weg";return !!c.wl;}
 async function toggleWatch(id){
+  if(!(await canSend()))return;
   const c=byId.get(id)||C.find(x=>x.id===id)||(typeof FIND!=="undefined"&&FIND.get(id));if(!c)return;
   const on=onWl(c);const w=S.wl.get(id);const ref=db.collection("watch").doc(String(id));
   if(!on){
@@ -356,8 +361,14 @@ function picker(p,s){
 }
 function spill(p,v){if(v===undefined)return '<span class="spill '+p+'">–</span>';if(v===-1)return '<span class="spill ns '+p+'">'+tx("n/w")+'</span>';return '<span class="spill set '+p+'">'+v+'</span>';}
 const OPEN=new Set();
+/* no watched shows yet (Trakt not linked or still empty): explain instead of "Loading shows…" forever */
+function noShowsCard(){const A=window.SAApp;const demo=A&&A.startDemo&&!A.demo()&&!A.inCouch();
+  return '<div class="empty-card"><strong>'+tx("No shows yet")+'</strong> '+tx("Link Trakt to see what you've watched, or try the demo with a made-up couple.")+
+    '<div class="actions" style="margin-top:.6rem"><button class="btn primary" type="button" data-linktrakt="1">'+tx("Link Trakt")+'</button>'+
+    (demo?'<button class="btn ghost" type="button" data-startdemo="1">'+tx("Try the demo")+'</button>':'')+'</div></div>';}
 function renderRate(){
-  if(!W.length)return;
+  if(!W.length){$("#rateList").innerHTML=noShowsCard();$("#rateCount").textContent="";$("#qcta").hidden=true;return;}
+  $("#qcta").hidden=false;
   const todoA=W.filter(s=>!(s.id in S.r.a)).length,todoB=W.filter(s=>!(s.id in S.r.b)).length;
   $("#qctaTitle").textContent=todoA||todoB?tx("Quick rating"):tx("Everything is rated");
   $("#qctaSub").textContent=(todoA||todoB)?tx("{a}: {na} to go · {b}: {nb} to go. One show per screen, big buttons.",{a:S.names.a,na:todoA,b:S.names.b,nb:todoB}):tx("New shows show up here after a refresh.");
@@ -435,7 +446,7 @@ function traktPoster(c,html){return '<a class="plink" href="https://app.trakt.tv
 const MORE='<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="width:16px;height:16px"><circle cx="3" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="13" cy="8" r="1.6"/></svg>';
 function moreBtn(c,p,cls,hero){return '<button class="'+(cls||"link")+' morebtn" type="button" data-more="'+c.id+'" data-mp="'+p+'"'+(hero?' data-hero="1"':'')+' aria-label="'+esc(tx("More options for {show}",{show:c.t}))+'">'+MORE+'</button>';}
 function renderRecs(){
-  if(!W.length)return;
+  if(!W.length){$("#recList").innerHTML=noShowsCard();$("#recMine").closest("label").hidden=true;return;}
   invalidateRec();const R=getRec();const p=UI.who;
   for(const b of document.querySelectorAll("#rWho button"))b.setAttribute("aria-pressed",b.dataset.p===p);
   const key=p==="s"?"S":p.toUpperCase();
@@ -506,7 +517,7 @@ function renderTonight(){
   let rows=R.rows.filter(r=>!S.skip[who].has(r.c.id)&&timeOk(r.c.id,UI.tTime)&&moodOk(r.c,UI.tMood));
   rows=diversify(rows,key);
   const n=rows.length;
-  if(!n){$("#heroWrap").innerHTML='<div class="empty-card">'+(C.length?tx("Nothing found with these choices. Change something under Filters."):tx("No recommendations yet. Rate a few shows you've watched under Us, and refresh."))+'</div>';$("#alts").innerHTML="";$("#altHead").hidden=true;return;}
+  if(!n){$("#heroWrap").innerHTML=(!C.length&&!W.length)?noShowsCard():'<div class="empty-card">'+(C.length?tx("Nothing found with these choices. Change something under Filters."):tx("No recommendations yet. Rate a few shows you've watched under Us, and refresh."))+'</div>';$("#alts").innerHTML="";$("#altHead").hidden=true;return;}
   const start=(UI.tPage*3)%n;
   let set=[0,1,2].map(i=>rows[(start+i)%n]).filter((r,i,a)=>r&&a.indexOf(r)===i);
   if(UI.tSel){const sel=rows.find(r=>r.c.id===UI.tSel);if(sel){set=[sel].concat(set.filter(r=>r!==sel)).slice(0,3);}}
@@ -586,12 +597,14 @@ function swRender(soft){
   $("#swBtns").innerHTML='<button type="button" data-swv="0" aria-label="'+tx("No")+'">'+tx("No")+'</button><button type="button" class="yes" data-swv="1" aria-label="'+tx("Yes")+'">'+tx("Yes!")+'</button>';
 }
 async function swVote(v){
-  const c=SW.deck[SW.i];if(!c)return;const p=SW.me,other=p==="a"?"b":"a";
+  const c=SW.deck[SW.i];if(!c||SW.busy)return;SW.busy=true;const p=SW.me,other=p==="a"?"b":"a";
   const d={p,id:c.id,v,at:Date.now()};SW.votes.set(p+"_"+c.id,d);
-  const card=$("#swCard");if(card){card.style.transform="translateX("+(v?120:-120)+"%) rotate("+(v?8:-8)+"deg)";card.style.opacity="0";}
+  // a clear Yes/No stamp first, then the card flies off, so you can see your answer landed
+  const card=$("#swCard");if(card){card.insertAdjacentHTML("beforeend",'<span class="swstamp '+(v?"yes":"no")+'" aria-hidden="true">'+esc(v?tx("Yes!"):tx("No"))+'</span>');
+    setTimeout(()=>{card.style.transform="translateX("+(v?120:-120)+"%) rotate("+(v?8:-8)+"deg)";card.style.opacity="0";},550);}
   if(v===1&&swVoteOf(other,c.id)===1)toast(esc(tx("Match! You both want to watch {show}",{show:c.t})));
   const ref=db.collection("swipe").doc(p+"_"+c.id);queue(ref.path,()=>ref.set(d));
-  setTimeout(()=>{SW.i++;swRender();},180);
+  setTimeout(()=>{SW.busy=false;SW.i++;swRender();},card?800:180);
 }
 async function swReset(){const p=SW.me;for(const [k,x] of [...SW.votes]){if(x.p!==p)continue;SW.votes.delete(k);const ref=db.collection("swipe").doc(k);queue(ref.path,()=>ref.delete());}swBuild();swRender();}
 /* swipe with a finger */
@@ -628,16 +641,20 @@ function renderSoon(){
     if(nx&&nx>=today){items.push({s,nx,nxe:e.nx===nx?e.nxe:null});continue;}
     if(!nx&&statusOf(s).k==="bij")wait.push(s);
   }
+  // premieres of shows on the watchlist (a new show or a new season)
+  const wseen=new Set(W.map(s=>s.id));
+  for(const c of C){if(wseen.has(c.id)||!onWl(c))continue;const e=META[c.id]||{};if(e.st==="Ended"||e.st==="Canceled")continue;
+    if(e.nx&&e.nx>=today&&e.nxe&&e.nxe[1]===1)items.push({s:c,nx:e.nx,nxe:e.nxe,wl:1});}
   items.sort((a,b)=>a.nx<b.nx?-1:a.nx>b.nx?1:0);
   const WD=I18N.days;
-  const rows=items.slice(0,12).map(({s,nx,nxe})=>{
+  const rows=items.slice(0,12).map(({s,nx,nxe,wl})=>{
     const d=new Date(nx+"T00:00:00"),n=Math.round((d-t0)/864e5);
     const when=n===0?tx("today"):n===1?tx("tomorrow"):n<7?tx("in {n} days",{n}):n<60?tx("in {n} weeks",{n:Math.round(n/7)}):tx("in {n} months",{n:Math.round(n/30)});
     const prem=nxe&&nxe[1]===1;
     const what=prem?(nxe[0]===1?tx("Premiere"):tx("New season {n}",{n:nxe[0]})):nxe?tx("Episode {ep}",{ep:epCode(nxe)}):tx("New episode");
     const pv=firstWhere(s.id);
     return '<a class="srow'+(prem?" prem":"")+'" href="https://app.trakt.tv/shows/'+encodeURIComponent(s.sl)+'" target="_blank" rel="noopener"><span class="sdate"><b>'+d.getDate()+'</b>'+WD[d.getDay()]+' '+MONTHS[d.getMonth()]+'</span>'+poster(s,40,60)+
-      '<span class="sinfo"><b>'+esc(s.t)+'</b><span><span'+(prem?' class="tag"':'')+'>'+what+'</span> · '+when+(pv?' · '+esc(pv):'')+'</span></span></a>';});
+      '<span class="sinfo"><b>'+esc(s.t)+'</b><span><span'+(prem?' class="tag"':'')+'>'+what+'</span> · '+when+(pv?' · '+esc(pv):'')+(wl?' · '+tx("on your watchlist"):'')+'</span></span></a>';});
   let html=rows.join("");
   if(wait.length)html+='<details class="soonwait"><summary>'+tx("Waiting for a new season, no date yet ({n})",{n:wait.length})+'</summary><p>'+wait.map(s=>esc(s.t)).join(" · ")+'</p></details>';
   $("#soonList").innerHTML=html;$("#soonHead").hidden=!html;
@@ -677,9 +694,30 @@ function renderStats(){
 }
 function renderEmpty(){const e=$("#emptyState");if(!e)return;e.hidden=W.length>0;document.body.classList.toggle("nodata",!W.length);
   if(!W.length)e.innerHTML='<h2>'+tx("Nothing here yet")+'</h2><p class="muted">'+tx("Two on the Couch builds everything from what you've watched on Trakt. Link Trakt in the settings and refresh, or find a show under Discover and check off an episode.")+'</p><p class="muted">'+tx("New to Trakt? Import your Netflix history under Settings → Data.")+'</p>'+
-    '<div class="actions"><button class="btn primary" type="button" id="emGear">'+tx("Open settings")+'</button><button class="btn" type="button" data-tabgo="find">'+tx("Discover shows")+'</button></div>';}
-function renderAll(){renderEmpty();renderStart();renderNames();renderHead();renderTonight();renderRate();renderRecs();renderTaste();renderStats();renderMatches();}
-function renderServices(){renderTonight();}
+    '<div class="actions"><button class="btn primary" type="button" id="emGear">'+tx("Open settings")+'</button><button class="btn" type="button" data-tabgo="find">'+tx("Discover shows")+'</button></div>';
+  // not linked and alone (outside the demo): checking off can't work yet, so point to linking and the demo instead of Discover
+  const A=window.SAApp;if(!W.length&&A&&A.linked&&!A.demo()&&!A.inCouch())A.linked().then(ok=>{if(ok||W.length)return;
+    const p0=e.querySelector("p.muted");if(p0)p0.textContent=tx("Two on the Couch builds everything from what you've watched on Trakt. Link Trakt to get started, or try the demo with a made-up couple first.");
+    const act=e.querySelector(".actions");if(act)act.innerHTML='<button class="btn primary" type="button" data-linktrakt="1">'+tx("Link Trakt")+'</button><button class="btn" type="button" data-startdemo="1">'+tx("Try the demo")+'</button>';});}
+function renderAll(){renderEmpty();renderStart();renderNames();renderHead();renderTonight();renderRate();renderRecs();renderTaste();renderStats();renderMatches();renderSvcCard();}
+function renderServices(){renderTonight();renderSvcCard();}
+/* ---------- your services: what you watch and save, per service you have ---------- */
+function renderSvcCard(){
+  const P=$("#svcPanel");if(!P)return;
+  const watching=W.filter(s=>["nieuw","achter","bij"].includes(statusOf(s).k));
+  const wseen=new Set(W.map(s=>s.id));const saved=C.filter(c=>!wseen.has(c.id)&&onWl(c));
+  if(!watching.length&&!saved.length){P.hidden=true;return;}P.hidden=false;
+  const mine=S.services&&S.services.length?S.services:null;
+  if(!mine){$("#svcCard").innerHTML='<p class="small muted">'+tx("Pick your streaming services under Tonight → Filters, and you'll see here what you watch on each one.")+'</p>';return;}
+  const names=xs=>xs.slice(0,4).map(s=>esc(s.t)).join(" · ")+(xs.length>4?" · "+tx("+{n} more",{n:xs.length-4}):"");
+  const rows=mine.map(p=>{const w=watching.filter(s=>provs(s.id).includes(p)),l=saved.filter(s=>provs(s.id).includes(p));return {p,w,l};})
+    .sort((a,b)=>(b.w.length+b.l.length)-(a.w.length+a.l.length));
+  let h='<ul class="mini svcrows">'+rows.map(r=>{const n=[];if(r.w.length)n.push(tx(r.w.length===1?"1 you're watching":"{n} you're watching",{n:r.w.length}));if(r.l.length)n.push(tx(r.l.length===1?"1 on your watchlist":"{n} on your watchlist",{n:r.l.length}));
+    return '<li><span><b>'+esc(r.p)+'</b><span class="small muted svcnames">'+(n.length?names(r.w.concat(r.l)):tx("Nothing you watch or saved is on it right now"))+'</span></span><span class="small num">'+(n.join(" · ")||"–")+'</span></li>';}).join("")+'</ul>';
+  const elsewhere=watching.concat(saved).filter(s=>{const pv=provs(s.id);return pv.length&&!pv.some(p=>mine.includes(p));});
+  if(elsewhere.length)h+='<p class="small"><b>'+tx("Not on your services:")+'</b> '+elsewhere.slice(0,6).map(s=>esc(s.t)+' <span class="muted">('+esc(provs(s.id)[0])+')</span>').join(" · ")+(elsewhere.length>6?" · "+tx("+{n} more",{n:elsewhere.length-6}):"")+'</p>';
+  $("#svcCard").innerHTML=h;
+}
 
 /* ---------- snel beoordelen ---------- */
 const QR={me:lsGet("totc.me","a"),queue:[],i:0,done:0,start:false};
@@ -728,8 +766,10 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.closest(".pick")){setScore(b.dataset.p,+b.dataset.id,+b.dataset.v);
     if(b.closest("#finPicks")){renderFinPicks();if(FIN&&S.r.a[FIN.id]>=0&&S.r.b[FIN.id]>=0)setTimeout(closeFinale,700);}return}
-  if(b.dataset.tick){const [sid,se,ep]=b.dataset.tick.split(":").map(Number);b.disabled=true;addTick(sid,se,ep);return}
+  if(b.dataset.tick){const [sid,se,ep]=b.dataset.tick.split(":").map(Number);b.disabled=true;addTick(sid,se,ep).then(ok=>{if(ok===false)b.disabled=false;});return}
   if(b.dataset.undo){undoTick(b.dataset.undo);return}
+  if(b.dataset.linktrakt){$("#toast").hidden=true;if(!$("#epSheet").hidden)closeEps();openSettings(true);return}
+  if(b.dataset.startdemo){window.SAApp&&window.SAApp.startDemo&&window.SAApp.startDemo();return}
   if(b.dataset.open){const id=+b.dataset.open;OPEN.has(id)?OPEN.delete(id):OPEN.add(id);renderRate();return}
   if(b.dataset.mon){MSEL=b.dataset.mon;renderStats();return}
   if(b.dataset.more){openMore(+b.dataset.more,b.dataset.mp,!!b.dataset.hero);return}
@@ -822,7 +862,7 @@ async function runFind(q,mode){
     renderFind();
     if(I18N.lang!=="en")await Promise.all(FINDRES.map(async o=>{if(NLTXT.has(o.id))return;try{const t=await traktGet("/shows/"+o.id+"/translations/"+I18N.lang);const nl=(t||[]).find(x=>x.overview);NLTXT.set(o.id,nl?nl.overview:"");}catch(e){NLTXT.set(o.id,"");}}));
     if(seq===findSeq)renderFind();
-  }catch(e){if(seq===findSeq){$("#findNote").textContent=loadErr(e);}}
+  }catch(e){if(seq===findSeq){$("#findNote").textContent=/not linked|no_token/i.test(String(e&&e.message||e))?tx("Link Trakt to see your watchlist."):loadErr(e);}}
 }
 function findState(o){
   const k=o.known;

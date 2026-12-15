@@ -99,11 +99,16 @@
       }
       throw new Error(tx("Code expired"));
     }
+    let refreshing = null; // one refresh at a time: Trakt accepts a refresh token only once
     async function token() {
       let t = await io.get("totc.token");
       if (!t) { const e = new Error(tx("Not linked to Trakt")); e.code = "no_token"; throw e; }
-      const created = t.created_at || t.obtained_at || 0;
-      if (created + (t.expires_in || 0) - Date.now() / 1000 > 6 * 3600) return t;
+      const created0 = t.created_at || t.obtained_at || 0;
+      if (created0 + (t.expires_in || 0) - Date.now() / 1000 > 6 * 3600) return t;
+      if (!refreshing) refreshing = refreshToken(t).finally(() => { refreshing = null; });
+      return refreshing;
+    }
+    async function refreshToken(t) {
       const r = await io.http("POST", "https://auth.trakt.tv/oauth/token", {"Content-Type": "application/json", "User-Agent": UA},
         {grant_type: "refresh_token", refresh_token: t.refresh_token, client_id: CLIENT_ID, redirect_uri: "urn:ietf:wg:oauth:2.0:oob"});
       if (r.status >= 400 || !r.data || !r.data.access_token) { const e = new Error(tx("Please link Trakt again")); e.code = "relogin"; throw e; }
@@ -113,7 +118,8 @@
     }
     async function linked() { return !!(await io.get("totc.token")); }
     async function whoami() { const {data} = await trakt("/users/settings", {auth: true}); return (data && data.user && data.user.ids && data.user.ids.slug) || null; }
-    async function unlink() { await io.set("totc.token", null); }
+    async function unlink() { // forget the token and this account's cached history, so a next account starts clean
+      await io.set("totc.token", null); await io.set("totc.hist", null); await io.set("totc.histAt", null); await io.set("totc.mon", null); }
 
     /* ---------- check-offs + watchlist to Trakt ---------- */
     async function push(ticks, watch) {
@@ -312,7 +318,10 @@
       mon.ids = mon.ids.slice(-1500);
       await io.set("totc.mon", mon); D.mon = mon.m;
       // 5. TMDB for watched shows: seasons/last episode (running or newly watched), everything on a full refresh
-      const ids = rows.map(x => x[0]).concat(opt.full ? D.c.map(c => c[0]) : []);
+      // watchlist shows that are still running: refreshed too, so premiere dates and services stay current (max 80)
+      const wlRun = D.c.filter(c => c[14] === 1 && !take.some(p => p.id === c[0]) && !["Ended", "Canceled"].includes((m[String(c[0])] || {}).st)).map(c => c[0]).slice(0, 80);
+      const wlSet = new Set(wlRun);
+      const ids = rows.map(x => x[0]).concat(opt.full ? D.c.map(c => c[0]) : wlRun);
       const needTm = [];
       for (const id of ids) { const e = m[String(id)] = m[String(id)] || {}; if (!("tm" in e)) needTm.push(id); }
       for (const id of needTm) {
@@ -322,7 +331,7 @@
       const todo = ids.filter(id => {
         const e = m[String(id)]; if (!e.tm) return false;
         if (opt.full) return true;
-        const isW = wids.has(id); if (!isW) return false;
+        const isW = wids.has(id); if (!isW) return wlSet.has(id);
         return !e.sc || e.st !== "Ended" || touched.has(id);
       });
       i = 0;
@@ -384,6 +393,19 @@
           (plan[fire] = plan[fire] || []).push({sid, t: w[2], S: q.S, E: q.E, key: `${sid}:${q.S}:${q.E}`,
             code: "S" + String(q.S).padStart(2, "0") + "E" + String(q.E).padStart(2, "0")});
         }
+      }
+      // premieres of shows on the watchlist (a new show, or a new season): from the TMDB data the last refresh stored
+      const wset = new Set(D.w.map(w => w[0]));
+      for (const c of D.c || []) {
+        const sid = c[0]; if (c[14] !== 1 || wset.has(sid)) continue;
+        const e = m[String(sid)] || {};
+        if (!e.nx || !e.nxe || e.nxe[1] !== 1 || e.st === "Ended" || e.st === "Canceled") continue;
+        const net = c[5] || ""; const stream = STREAM.some(s => net.includes(s));
+        const fire = stream ? e.nx : day(new Date(new Date(e.nx + "T12:00:00Z").getTime() + 864e5));
+        if (fire < td || fire > end) continue;
+        const S = e.nxe[0] || 1;
+        (plan[fire] = plan[fire] || []).push({sid, t: c[2], S, E: 1, key: `${sid}:${S}:1`, prem: 1,
+          code: "S" + String(S).padStart(2, "0") + "E01"});
       }
       return Object.keys(plan).sort().map(d => ({date: d, items: plan[d]}));
     }

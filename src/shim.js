@@ -137,23 +137,52 @@ async function createHousehold() {
   await setDoc(fdoc(fb.fs, "codes/" + code), {hid});
   await migrateLocal(hid);
   ls.set("totc.hh", {hid, code, seat: "a"}); setSeat("a");
+  DB = null; // from now on read and write the shared couch, not this phone's local storage
   return code;
 }
-/* join with the partner's code; this phone becomes seat b */
-async function joinHousehold(raw) {
+/* join with the partner's code; this phone takes the free seat (usually b).
+   want = "a" or "b" when the couch already has two phones and this one takes over a seat (e.g. after reinstalling) */
+async function joinHousehold(raw, want) {
   const code = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (code.length !== 8) throw new Error(tx("The code has 8 characters, like ABCD-2345."));
   const u = await signedIn();
   const c = await getDoc(fdoc(fb.fs, "codes/" + code));
   if (!c.exists()) throw new Error(tx("No couch found with that code. Check it and try again."));
   const hid = c.data().hid;
-  await setDoc(fdoc(fb.fs, `households/${hid}/joins/${u.uid}`), {code, seat: "b", at: Date.now()});
-  ls.set("totc.hh", {hid, code, seat: "b"}); setSeat("b");
+  const join = fdoc(fb.fs, `households/${hid}/joins/${u.uid}`);
+  const first = want || "b";
+  await setDoc(join, {code, seat: first, at: Date.now()});
+  let seat = first;
+  if (!want) { // now a member: see which seats the other phones have
+    const others = (await getDocs(fcol(fb.fs, `households/${hid}/joins`))).docs.filter(d => d.id !== u.uid).map(d => d.data().seat);
+    const free = ["b", "a"].filter(x => !others.includes(x));
+    if (!free.length) { await deleteDoc(join).catch(() => {}); const e = new Error(tx("This couch already has two phones. Are you taking over a seat, for example after reinstalling?")); e.code = "full"; e.couchCode = code; throw e; }
+    seat = free[0];
+    if (seat !== first) { await deleteDoc(join); await setDoc(join, {code, seat, at: Date.now()}); }
+  }
+  ls.set("totc.hh", {hid, code, seat}); setSeat(seat);
+  DB = null; // from now on read and write the shared couch
 }
 async function leaveHousehold() {
   const hh = ls.get("totc.hh"); if (!hh) return;
   try { const u = await signedIn(); await deleteDoc(fdoc(fb.fs, `households/${hh.hid}/joins/${u.uid}`)); } catch (e) { console.warn(e); }
-  ls.set("totc.hh", null);
+  ls.set("totc.hh", null); DB = null;
+}
+/* remove the whole couch from the server, for both phones: all data, the invite code, the couch and its members */
+async function dissolveHousehold() {
+  const hh = ls.get("totc.hh"); if (!hh) return;
+  const u = await signedIn(); const base = "households/" + hh.hid;
+  await deleteDoc(fdoc(fb.fs, "codes/" + hh.code)); // first, so nothing is half deleted if the server doesn't allow it; nobody can join after this
+  for (const c of ["ratings", "ticks", "watch", "skips", "paused", "swipe", "meta"]) {
+    const docs = (await getDocs(fcol(fb.fs, base + "/" + c))).docs;
+    for (let i = 0; i < docs.length; i += 400) { const b = writeBatch(fb.fs); docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+  }
+  const joins = (await getDocs(fcol(fb.fs, base + "/joins"))).docs;
+  const b = writeBatch(fb.fs);   // rules check membership against the state before this batch, so this phone's own join can go in the same batch
+  joins.filter(d => d.id !== u.uid).forEach(d => b.delete(d.ref));
+  b.delete(fdoc(fb.fs, base)); b.delete(fdoc(fb.fs, `${base}/joins/${u.uid}`));
+  await b.commit();
+  ls.set("totc.hh", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); DB = null;
 }
 function setSeat(seat) { try { localStorage.setItem("totc.me", seat); } catch (e) {} }
 let DB = null;
@@ -161,7 +190,11 @@ async function getDb() {
   if (DB) return DB;
   const hh = ls.get("totc.hh");
   if (hh && firebaseConfig()) {
-    try { await signedIn(); DB = fireDb(hh.hid); return DB; } catch (e) { console.warn("Firebase", e); }
+    try { await signedIn();
+      // the couch may have been deleted by the partner: then go back to this phone's own storage
+      try { const h = await getDoc(fdoc(fb.fs, "households/" + hh.hid)); if (!h.exists() && !h.metadata.fromCache) throw {code: "permission-denied"}; }
+      catch (e) { if (e && e.code === "permission-denied") { ls.set("totc.hh", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); setTimeout(() => toastApp(tx("Your couch was deleted. Scores now stay on this phone.")), 1500); DB = localDb(); return DB; } }
+      DB = fireDb(hh.hid); return DB; } catch (e) { console.warn("Firebase", e); }
   }
   DB = localDb(); return DB;
 }
@@ -355,8 +388,8 @@ async function cleanup() {
   try {
     await watchQueues(); const db = await getDb();
     const tOld = Date.now() - 21 * 864e5, vOld = Date.now() - 30 * 864e5;
-    for (const t of TK) if (t.status === "klaar" && t.at < tOld) db.doc("ticks/" + t.id).delete().catch(() => {});
-    for (const w of WL) if (w.status === "klaar") db.doc("watch/" + w.id).delete().catch(() => {});
+    for (const t of TK) if ((t.status === "klaar" && t.at < tOld) || (t.status !== "klaar" && (t.at || 0) < vOld)) db.doc("ticks/" + t.id).delete().catch(() => {});   // sent: after 3 weeks; never sent (no Trakt, error): after 30 days
+    for (const w of WL) if (w.status === "klaar" || (w.status !== "klaar" && (w.at || 0) < vOld)) db.doc("watch/" + w.id).delete().catch(() => {});
     for (const v of await db.getAll("swipe")) if ((v.at || 0) < vOld) db.doc("swipe/" + v.id).delete().catch(() => {});
   } catch (e) { console.warn("cleanup", e); }
 }
@@ -382,6 +415,15 @@ async function runNotify(force) {
    One notification per day at 17:30, ids 7000000+day number, so rescheduling replaces the old one. */
 const PLAN_BASE = 7000000;
 const APP_NAME = "Two on the Couch";
+/* one line per kind: new episodes of shows you follow, premieres of shows on your watchlist */
+function planText(items) {
+  const list = (xs, f) => xs.slice(0, 6).map(f).join(" · ") + (xs.length > 6 ? ` (+${xs.length - 6})` : "");
+  const eps = items.filter(i => !i.prem), prem = items.filter(i => i.prem);
+  const parts = [];
+  if (eps.length) parts.push(tx("New to watch:") + " " + list(eps, i => i.t + " " + i.code));
+  if (prem.length) parts.push(tx("Premiere on your watchlist:") + " " + list(prem, i => i.S > 1 ? tx("{show} season {n}", {show: i.t, n: i.S}) : i.t));
+  return parts.join("\n");
+}
 async function scheduleUpcoming(D) {
   if (!NATIVE || ls.get("totc.notify") === false) return [];
   try {
@@ -395,9 +437,9 @@ async function scheduleUpcoming(D) {
     for (const d of plan) {
       const at = new Date(d.date + "T17:30:00"); // local time
       if (at.getTime() < Date.now() + 60e3) continue;
-      const body = tx("New to watch:") + " " + d.items.slice(0, 6).map(i => i.t + " " + i.code).join(" · ") + (d.items.length > 6 ? ` (+${d.items.length - 6})` : "");
+      const body = planText(d.items);
       list.push({id: PLAN_BASE + Math.floor(Date.parse(d.date + "T00:00:00Z") / 864e5) % 1e6, title: APP_NAME, body, largeBody: body,
-        schedule: {at, allowWhileIdle: true}, extra: {keys: d.items.map(i => i.key)}});
+        schedule: {at, allowWhileIdle: true}, isExactNotification: false, extra: {keys: d.items.map(i => i.key)}});
     }
     if (list.length) await LocalNotifications.schedule({notifications: list});
     ls.set("totc.planned", plan.flatMap(d => d.items.map(i => i.key)));
@@ -409,7 +451,7 @@ async function notify(body) {
   try {
     const p = await LocalNotifications.checkPermissions();
     if (p.display !== "granted") return;
-    await LocalNotifications.schedule({notifications: [{id: Math.floor(Date.now() / 1000) % 2147483647, title: APP_NAME, body, largeBody: body}]});
+    await LocalNotifications.schedule({notifications: [{id: Math.floor(Date.now() / 1000) % 2147483647, title: APP_NAME, body, largeBody: body, isExactNotification: false}]});
   } catch (e) { console.warn(e); }
 }
 /* data for the background task: which shows we follow */
@@ -566,7 +608,10 @@ function couchHtml(hh) {
       <p>${esc(tx("Your couch code:"))} <b class="trcode sm">${esc(fmtCode(hh.code))}</b></p>
       <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button><button class="btn ghost" type="button" id="hhLeave">${esc(tx("Leave couch"))}</button></div>
       <label class="toggle"><input type="checkbox" id="hhSep"${ls.get("totc.sep") ? " checked" : ""}> ${esc(tx("We each have our own Trakt account"))}</label>
-      <p class="small muted" id="hhSepInfo">${esc(sepInfo())}</p>`;
+      <p class="small muted" id="hhSepInfo">${esc(sepInfo())}</p>
+      <div class="row2"><button class="btn ghost" type="button" id="hhDelete">${esc(tx("Delete couch"))}</button></div>
+      <p class="small muted">${esc(tx("Leaving removes only this phone. Deleting removes everything of your couch from the server (scores, check-offs, swipes, the code), for both of you."))}</p>
+      <p class="small muted">${esc(tx("With your own accounts, episodes you check off in the app from now on go to both accounts. What you watched before stays in your own Trakt account and isn't copied; the app shows per show who got furthest."))}</p>`;
   return `<p class="small muted">${esc(tx("Share scores and check-offs with your partner. Anonymous: no account, no email, just a code."))}</p>
       <div class="row2"><button class="btn primary" type="button" id="hhNew">${esc(tx("Start a couch"))}</button></div>
       <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
@@ -576,8 +621,18 @@ function bindCouch(root, after) {
   const on = (id, f) => { const b = root.querySelector("#" + id); if (b) b.onclick = f; };
   const msg = t => { const m = root.querySelector("#hhMsg"); if (m) m.textContent = t; };
   on("hhNew", async () => { msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); } });
-  on("hhJoin", async () => { msg(tx("Joining…")); try { await joinHousehold(root.querySelector("#hhCode").value); after(); } catch (e) { msg(e.message); } });
-  on("hhLeave", async () => { await unpublishSeen(); ls.set("totc.sep", false); ls.set("totc.pseen", null); await leaveHousehold(); location.reload(); });
+  const join = async (code, want) => { msg(tx("Joining…")); try { await joinHousehold(code, want); after(); } catch (e) {
+    if (e.code !== "full") { msg(e.message); return; }
+    const m = root.querySelector("#hhMsg"); if (!m) return;
+    m.innerHTML = `${esc(e.message)}<span class="row2" style="margin-top:.5rem"><button class="btn" type="button" data-seat="a">${esc(tx("I started this couch"))}</button><button class="btn" type="button" data-seat="b">${esc(tx("I joined this couch"))}</button></span>`;
+    for (const b of m.querySelectorAll("[data-seat]")) b.onclick = () => join(e.couchCode, b.dataset.seat); } };
+  on("hhJoin", () => join(root.querySelector("#hhCode").value));
+  on("hhLeave", async () => { const b = root.querySelector("#hhLeave");
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again to leave"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Leave couch"); } }, 4000); return; }
+    await unpublishSeen(); ls.set("totc.sep", false); ls.set("totc.pseen", null); await leaveHousehold(); location.reload(); });
+  on("hhDelete", async () => { const b = root.querySelector("#hhDelete");
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again: delete for both of you"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Delete couch"); } }, 5000); return; }
+    msg(tx("Deleting…")); try { await dissolveHousehold(); location.reload(); } catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); } });
   const sep = root.querySelector("#hhSep");
   if (sep) sep.onchange = async () => {
     const v = sep.checked; ls.set("totc.sep", v);
@@ -646,7 +701,9 @@ async function renderAppSettings() {
       <p class="small muted" id="appVer"></p></div>
     ${fold("about", tx("About"), "", `
       <p class="small muted">${esc(tx("Two on the Couch is free and open source, with no ads. Show data from Trakt; streaming services, runtimes and artwork from TMDB. Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB."))}</p>
-      <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div>`)}`;
+      <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div>
+      <p class="small muted">${esc(tx("Found a bug or have an idea? We read everything."))}</p>
+      <div class="row2"><a class="btn" href="mailto:${CONTACT}?subject=${encodeURIComponent("Two on the Couch feedback")}">${esc(tx("Send feedback"))}</a></div>`)}`;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
   { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")} & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`; }
   for (const d of $("#settings").querySelectorAll("details.appset.fold[data-fold]")) d.ontoggle = () => { if (d.open) FOLD_OPEN.add(d.dataset.fold); else FOLD_OPEN.delete(d.dataset.fold); };
@@ -691,8 +748,40 @@ async function renderAppSettings() {
 
 /* ---------- demo: look around with a made-up couple, without Trakt ---------- */
 const DEMO = () => !!ls.get("totc.demo");
+const CONTACT = "twoonthecouch.app@gmail.com";
+/* "What's new": shown once after an update (not on a fresh install); only versions listed here get a note */
+const WHATS_NEW = {"1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
+async function appVersion() { try { return NATIVE ? (await App.getInfo()).version : null; } catch (e) { return null; } }
+async function whatsNew() {
+  const v = await appVersion(); if (!v) return;
+  const seen = ls.get("totc.seenVer"); ls.set("totc.seenVer", v);
+  const notes = WHATS_NEW[v]; if (!notes || seen === v || DEMO() || document.getElementById("newBar")) return;
+  const bar = document.createElement("div"); bar.id = "newBar"; bar.className = "updbar";
+  bar.innerHTML = `<div><strong>${esc(tx("New in version {v}", {v}))}</strong><ul class="small" style="margin:.3rem 0 0;padding-left:1.1rem">${notes.map(n => `<li>${esc(tx(n))}</li>`).join("")}</ul></div>`;
+  const b = document.createElement("button"); b.className = "btn"; b.type = "button"; b.textContent = tx("Okay"); b.onclick = () => bar.remove();
+  bar.appendChild(b); document.querySelector(".wrap").prepend(bar);
+}
+/* the demo data was made on a fixed day; move every date along to today so it never looks stale
+   (dates as "2026-12-05..." strings, times in ms, and month keys like "2026-11" in the watch-time stats) */
+function shiftDemo(d) {
+  const day = t => Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate());
+  const gen = new Date((d.D && d.D.gen || "") + "T12:00:00Z"), now = new Date();
+  if (isNaN(gen)) return d;
+  const days = Math.round((day(now) - day(gen)) / 864e5); if (days <= 0) return d;
+  const ms = days * 864e5, months = (now.getUTCFullYear() - gen.getUTCFullYear()) * 12 + now.getUTCMonth() - gen.getUTCMonth();
+  const date = v => { const only = v.length === 10, t = Date.parse(only ? v + "T00:00:00Z" : v); if (isNaN(t)) return v; const iso = new Date(t + ms).toISOString(); return only ? iso.slice(0, 10) : iso; };
+  const month = k => { const [y, m] = k.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + months, 1)).toISOString().slice(0, 7); };
+  const walk = v => {
+    if (typeof v === "string") return /^20\d\d-\d\d-\d\d/.test(v) ? date(v) : v;
+    if (typeof v === "number") return v > 1.5e12 && v < 2.2e12 ? v + ms : v;
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v)) o[/^20\d\d-\d\d$/.test(k) ? month(k) : k] = walk(x); return o; }
+    return v;
+  };
+  return walk(d);
+}
 async function startDemo() {
-  const d = await (await realFetch("demo/demo.json")).json();
+  const d = shiftDemo(await (await realFetch("demo/demo.json")).json());
   ls.set("totc.D", d.D); ls.set("totc.db", d.db); ls.set("totc.demo", true); ls.set("totc.welcomed", true); ls.set("totc.refAt", Date.now());
   try { localStorage.setItem("totc.nameA", d.names[0]); localStorage.setItem("totc.nameB", d.names[1]); } catch (e) {}
   location.reload();
@@ -726,7 +815,7 @@ function welcome() {
   const w = document.createElement("div"); w.className = "welcome"; w.id = "welcome"; w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true");
   document.body.appendChild(w); document.body.style.overflow = "hidden";
   let step = 0;
-  const close = async () => { ls.set("totc.welcomed", true); w.remove(); document.body.style.overflow = "";
+  const close = async () => { ls.set("totc.welcomed", true); const v = await appVersion(); if (v) ls.set("totc.seenVer", v); w.remove(); document.body.style.overflow = "";
     // reload so the chosen language and country are in effect, then refresh once if this is the first time
     if ((await E.linked()) && !ls.get("totc.refAt")) ls.set("totc.refreshNow", true);
     location.reload(); };
@@ -742,7 +831,7 @@ function welcome() {
       $("#wLang").onchange = e => { ls.set("totc.lang", e.target.value); location.reload(); };
       $("#wCountry").onchange = e => ls.set("totc.country", e.target.value);
       $("#wNext").onclick = () => { ls.set("totc.country", $("#wCountry").value); step = 1; render(); };
-      $("#wDemo").onclick = () => { ls.set("totc.country", $("#wCountry").value); startDemo().catch(e => msg(e.message)); };
+      $("#wDemo").onclick = () => { ls.set("totc.country", $("#wCountry").value); startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))); };
     } else if (step === 1) {
       const linked = await E.linked();
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Link Trakt"))}</h2>
@@ -808,13 +897,15 @@ async function boot() {
     const ref = ls.get("totc.refAt") || 0;
     if (Date.now() - ref > 20 * 3600e3) runRefresh(false); else runNotify(false);
   }
-  if (NATIVE) App.addListener("resume", () => { if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); else runNotify(false); });
-  if (!NATIVE) document.addEventListener("visibilitychange", () => { // web version: catch up when the page comes back, like resume in the app
-    if (document.visibilityState !== "visible") return;
-    if (pendingQ()) runSync(); if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); });
+  // catch up when coming back to the app; refreshing only makes sense with Trakt linked and outside the demo (otherwise it just shows "Link Trakt first")
+  const catchUp = async () => { if (pendingQ()) runSync(); if (DEMO() || !(await E.linked())) return;
+    if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); else if (NATIVE) runNotify(false); };
+  if (NATIVE) App.addListener("resume", catchUp);
+  if (!NATIVE) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") catchUp(); }); // web version: like resume in the app
   demoBar();
+  setTimeout(whatsNew, 1200);
   if (!DEMO()) setTimeout(installHint, 2500);
-  if (ls.get("totc.refreshNow")) { ls.set("totc.refreshNow", false); setTimeout(() => runRefresh(true), 600); }
+  if (ls.get("totc.refreshNow")) { ls.set("totc.refreshNow", false); if (!DEMO() && (await E.linked())) setTimeout(() => runRefresh(true), 600); }
   // Android back button: close what is open (sheet, overlay, settings), then go back to Tonight, then leave the app
   if (NATIVE) App.addListener("backButton", () => {
     const open = id => { const el = document.getElementById(id); return el && !el.hidden; };
@@ -833,10 +924,12 @@ async function boot() {
   setTimeout(cleanup, 15000);
   setTimeout(countMe, 6000);
   setTimeout(() => checkUpdate(false), 4000);
-  if (NATIVE) App.addListener("resume", () => checkUpdate(false));
+  if (NATIVE) App.addListener("resume", () => { checkUpdate(false); setTimeout(countMe, 6000); });  // count a return to the app too (still once a day)
+  if (!NATIVE) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(countMe, 6000); });
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(boot, 300)); else setTimeout(boot, 300);
 window.SAApp = {db: getDb, runRefresh, runSync, runNotify, checkUpdate, ls,
+  linked: () => E.linked(), demo: DEMO, inCouch: () => !!ls.get("totc.hh"), startDemo: () => startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))),
   authHeaders: async () => { const t = await E.token(); return {"trakt-api-version": "2", "trakt-api-key": CFG.traktClientId || "", "Authorization": "Bearer " + t.access_token}; }};
 
 /* ---------- previously on: description of the last episode watched ---------- */

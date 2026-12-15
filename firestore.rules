@@ -13,14 +13,16 @@ service cloud.firestore {
       allow list: if false;
       allow create: if signedIn() && code.size() == 8 && request.resource.data.keys().hasOnly(['hid'])
                     && member(request.resource.data.hid);
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if signedIn() && member(resource.data.hid);   // deleting the couch
     }
 
     match /households/{hid} {
       allow create: if signedIn() && request.resource.data.keys().hasOnly(['code', 'created'])
                     && request.resource.data.code is string && request.resource.data.code.size() == 8;
       allow get: if member(hid);
-      allow list, update, delete: if false;
+      allow list, update: if false;
+      allow delete: if member(hid);   // deleting the couch
 
       // joining: only possible with the right invite code
       match /joins/{uid} {
@@ -29,7 +31,7 @@ service cloud.firestore {
                       && request.resource.data.code == get(/databases/$(database)/documents/households/$(hid)).data.code
                       && request.resource.data.seat in ['a', 'b'];
         allow read: if member(hid);
-        allow delete: if signedIn() && request.auth.uid == uid;
+        allow delete: if signedIn() && (request.auth.uid == uid || member(hid));   // leave, or remove everyone when deleting the couch
         allow update: if false;
       }
 

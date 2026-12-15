@@ -53,13 +53,14 @@
       <label class="toggle"><input type="checkbox" id="tAll"> Also show series that aren't on our services</label>
     </div>
 
+    <!-- Pick together right under who's watching: the core feature, always in view (tester feedback 11-12) -->
+    <button class="swcta" type="button" id="swBtn"><span class="swic"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.5s-7.5-4.4-7.5-10A4.5 4.5 0 0 1 12 7.6a4.5 4.5 0 0 1 7.5 2.9c0 5.6-7.5 10-7.5 10z"/></svg></span><span class="swt"><b id="swLab">Pick together</b><small id="swSub">Both say yes and it's a match</small></span><span class="chev" aria-hidden="true">&#8250;</span></button>
+    <div id="swMatches"></div>
     <div class="startcard" id="startCard" hidden></div>
     <div class="sechead"><h2>Keep watching</h2><span class="small muted" id="contCount"></span></div>
     <div id="contWrap"><div class="rail" id="contList"></div><p class="soon" id="soon"></p><button class="linkbtn" type="button" id="pausedBtn" hidden></button><div class="rail" id="pausedList" hidden></div></div>
 
     <div class="sechead"><h2>Our pick for tonight</h2></div>
-    <button class="swcta" type="button" id="swBtn"><span class="swic"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.5s-7.5-4.4-7.5-10A4.5 4.5 0 0 1 12 7.6a4.5 4.5 0 0 1 7.5 2.9c0 5.6-7.5 10-7.5 10z"/></svg></span><span class="swt"><b id="swLab">Pick together</b><small id="swSub">Both say yes and it's a match</small></span><span class="chev" aria-hidden="true">&#8250;</span></button>
-    <div id="swMatches"></div>
     <div id="heroWrap"></div>
     <div class="sechead" id="altHead"><h2 style="font-size:1.0625rem">Or maybe</h2><button class="btn ghost" id="tMore" type="button">Other picks</button></div>
     <div class="alts" id="alts"></div>
@@ -81,6 +82,8 @@
     <div class="small muted" id="rateCount"></div>
     <div class="list" id="rateList"><div class="note">Loading shows…</div></div>
     <button class="btn more" id="rateMore" type="button" hidden>Show more</button>
+
+    <details class="panel fold" id="svcPanel" open hidden><summary><h2>Your services</h2></summary><div id="svcCard"></div></details>
 
     <div class="sechead taste-head"><h2>Your taste</h2></div>
     <details class="panel fold" id="statPanel" open hidden><summary><h2>Watch time</h2></summary><div class="kpis" id="statKpis"></div>
