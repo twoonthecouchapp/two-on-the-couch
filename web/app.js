@@ -96,7 +96,7 @@ function pendingTicks(){return TICKS.filter(t=>t.status==="wacht"&&!(t.to&&Objec
 /* send check-offs and watchlist changes to Trakt shortly after a tap (the engine does the work) */
 function maybeSync(now){
   if(!pendingTicks().length)return;
-  clearTimeout(syncT);syncT=setTimeout(()=>window.SAApp.runSync(),now?1500:8000);
+  clearTimeout(syncT);syncT=setTimeout(()=>window.SAApp.runSync(),now?6500:8000);/* after the 6 s Undo toast, so Undo always works */
 }
 /* without Trakt (and alone, outside the demo) a check-off or watchlist change can never be sent: say so instead of pretending */
 async function canSend(){const A=window.SAApp;if(!A||!A.linked)return true;
@@ -192,7 +192,7 @@ function renderFinPicks(){
 }
 function closeFinale(){$("#finSheet").hidden=true;document.body.style.overflow="";FIN=null;}
 async function markUpTo(S,E){
-  const id=EPS.sid;if(!id)return;if(!(await canSend()))return;const far=seenUpTo(id);const c=showById(id);
+  const id=EPS.sid;if(!id)return;if(!(await canSend()))return;await addLiveShow(id);const far=seenUpTo(id);const c=showById(id);
   const todo=[];
   for(const s of EPS.seasons)for(const e of s.eps){
     if(s.n>S||(s.n===S&&e.n>E))continue;
@@ -213,7 +213,7 @@ async function markUpTo(S,E){
 async function undoTicks(list){for(const id of list)await undoTick(id,true);toast(tx("Undone"));}
 async function undoTick(id,quiet){
   const t=TICKS.find(x=>x.id===id);if(!t)return;
-  if(t.status!=="wacht"||(t.to&&Object.keys(t.to).length)){toast(tx("Already sent to Trakt. Remove it there if it was a mistake."));return;}
+  if(t.status!=="wacht"||(t.to&&Object.keys(t.to).length)){const c=showById(t.sid);toast(esc(tx("Already sent to Trakt. Remove it there if it was a mistake.")),c&&c.sl?'<a class="linkbtn" href="https://trakt.tv/shows/'+encodeURIComponent(c.sl)+'" target="_blank" rel="noopener">'+esc(tx("Open on Trakt"))+'</a>':"");return;}
   TICKS=TICKS.filter(x=>x.id!==id);renderTonight();renderRate();if(!quiet)toast(tx("Undone"));
   const ref=db.collection("ticks").doc(id);queue(ref.path,()=>ref.delete());
 }
@@ -276,8 +276,10 @@ function onMine(id){const pv=provs(id);if(!pv.length)return false;if(!S.services
 function epsBetween(id,S,E,la){if(!la||la[0]<S||(la[0]===S&&la[1]<=E))return 0;if(la[0]===S)return la[1]-E;
   const sc=(META[id]&&META[id].sc)||{};let n=Math.max(0,(sc[S]||E)-E);for(let k=S+1;k<la[0];k++)n+=sc[k]||0;return n+la[1];}
 function effEP(id){
-  const e=EP[id];if(!e)return e;
   const mine=TICKS.filter(t=>t.sid===id&&t.at>EPAT&&t.status!=="fout");
+  let e=EP[id];
+  // a show you just started: no history yet, so begin before episode 1 and let the check-offs count
+  if(!e){if(!mine.length||byId.has(id))return e;const c=C.find(x=>x.id===id);e=[0,1,0,(c&&c.ae)||0,null];}
   let [u,S,E,left,at]=e;
   for(const t of mine.sort((a,b)=>a.s-b.s||a.e-b.e)){if(t.s>S||(t.s===S&&t.e>E)){S=t.s;E=t.e;left=Math.max(0,left-1);u++;}}
   if(mine.length)at=new Date(Math.max(...mine.map(t=>t.at))).toISOString().slice(0,10);
@@ -362,7 +364,12 @@ function picker(p,s){
 function spill(p,v){if(v===undefined)return '<span class="spill '+p+'">–</span>';if(v===-1)return '<span class="spill ns '+p+'">'+tx("n/w")+'</span>';return '<span class="spill set '+p+'">'+v+'</span>';}
 const OPEN=new Set();
 /* no watched shows yet (Trakt not linked or still empty): explain instead of "Loading shows…" forever */
-function noShowsCard(){const A=window.SAApp;const demo=A&&A.startDemo&&!A.demo()&&!A.inCouch();
+/* linked or not, known after start; an empty Trakt needs other advice than "link Trakt" */
+let LINKED=null;
+function checkLinked(){const A=window.SAApp;if(LINKED!==null||!A||!A.linked)return;A.linked().then(v=>{LINKED=!!v;if(!W.length){renderEmpty();renderRate();renderRecs();renderTonight();}}).catch(()=>{});}
+function emptyTraktCard(){return '<div class="empty-card"><strong>'+tx("Your Trakt is still empty")+'</strong> '+tx("Find a show you've seen under Discover and tap Watched, or import your Netflix history under Settings → Data.")+
+  '<div class="actions" style="margin-top:.6rem"><button class="btn primary" type="button" data-tabgo="find">'+tx("Discover shows")+'</button></div></div>';}
+function noShowsCard(){const A=window.SAApp;checkLinked();if(LINKED&&!(A&&A.demo&&A.demo()))return emptyTraktCard();const demo=A&&A.startDemo&&!A.demo()&&!A.inCouch()&&LINKED===false;
   return '<div class="empty-card"><strong>'+tx("No shows yet")+'</strong> '+tx("Link Trakt to see what you've watched, or try the demo with a made-up couple.")+
     '<div class="actions" style="margin-top:.6rem"><button class="btn primary" type="button" data-linktrakt="1">'+tx("Link Trakt")+'</button>'+
     (demo?'<button class="btn ghost" type="button" data-startdemo="1">'+tx("Try the demo")+'</button>':'')+'</div></div>';}
@@ -405,7 +412,7 @@ function reason(p,o){
 function scoreHtml(r,p){
   const nm=S.names;
   const a='<span class="pa">'+esc(nm.a)+' <b class="num">'+fmt1(r.A.pr)+'</b></span>',b='<span class="pb">'+esc(nm.b)+' <b class="num">'+fmt1(r.B.pr)+'</b></span>';
-  return '<div class="score"><span>'+tx("Expected")+'</span>'+(p==="s"?a+b:p==="a"?a:b)+'<span class="num">Trakt ★ '+fmt1(r.c.r)+'</span></div>';
+  return '<div class="score"><button type="button" class="sinfo" data-sinfo="1" aria-label="'+esc(tx("What do these scores mean?"))+'">'+tx("Expected")+' <span aria-hidden="true">ⓘ</span></button>'+(p==="s"?a+b:p==="a"?a:b)+'<span class="num">Trakt ★ '+fmt1(r.c.r)+'</span></div>';
 }
 const CC=I18N.abroad();
 const ABN={"Paramount Plus Premium":"Paramount+","Paramount Plus Essential":"Paramount+","Paramount Plus":"Paramount+","Peacock Premium":"Peacock","Peacock Premium Plus":"Peacock","Now TV":"NOW","Now TV Cinema":"NOW","BBC iPlayer":"BBC iPlayer","Amazon Prime Video":"Prime Video","Apple TV Plus":"Apple TV+","Max":"HBO Max"};
@@ -493,9 +500,11 @@ function renderTonight(){
   $("#filters").hidden=!UI.fOpen;$("#fBtn").setAttribute("aria-expanded",!!UI.fOpen);
   // keep watching: everything with episodes to go, like Trakt's "Watching"
   const order={nieuw:0,bezig:1,achter:2,gestopt:3};
-  let cont=W.map(s=>({s,st:statusOf(s)})).filter(x=>x.st.k in order);
+  // shows checked off since the last refresh that aren't in the watched list yet (new starts) show up right away
+  const wIds=new Set(W.map(s=>s.id)),started=[...new Set(TICKS.filter(t=>t.at>EPAT&&t.status!=="fout"&&!wIds.has(t.sid)).map(t=>t.sid))].map(id=>C.find(x=>x.id===id)).filter(Boolean);
+  let cont=W.concat(started).map(s=>({s,st:statusOf(s)})).filter(x=>x.st.k in order);
   const paused=cont.filter(x=>PAUSED.has(x.s.id));cont=cont.filter(x=>!PAUSED.has(x.s.id));
-  const lastAt=s=>(EP[s.id]&&EP[s.id][4])||s.lw||"";
+  const lastAt=s=>{const e=effEP(s.id);return (e&&e[4])||s.lw||"";};
   cont.sort((x,y)=>(x.st.k==="nieuw"?0:1)-(y.st.k==="nieuw"?0:1)||(lastAt(y.s)>lastAt(x.s)?1:-1));
   const pend=pendingTicks().length;
   $("#contCount").textContent=(cont.length?tx(cont.length===1?"1 show":"{n} shows",{n:cont.length}):"")+(pend&&!lsGet("totc.demo",false)?" · "+tx(pend===1?"1 episode going to Trakt…":"{n} episodes going to Trakt…",{n:pend}):"");
@@ -561,7 +570,7 @@ function renderTaste(){
 }
 /* ---------- samen kiezen: allebei ja of nee, matches bovenaan ---------- */
 const SW={me:lsGet("totc.me","a"),votes:new Map(),deck:[],i:0};
-const SW_DAYS=14;
+const SW_DAYS=7; // a yes counts for a week; then the show can come by again
 function swFresh(x){return x&&Date.now()-(x.at||0)<SW_DAYS*864e5;}
 function swVoteOf(p,id){const x=SW.votes.get(p+"_"+id);return swFresh(x)?x.v:null;}
 function swMatches(){const out=[];for(const [k,x] of SW.votes){if(x.p!=="a"||x.v!==1||!swFresh(x))continue;if(swVoteOf("b",x.id)===1){const c=byId.get(x.id)||C.find(q=>q.id===x.id);if(c&&!W.some(w=>w.id===x.id))out.push({c,at:Math.max(x.at,SW.votes.get("b_"+x.id).at)});}}
@@ -569,7 +578,7 @@ function swMatches(){const out=[];for(const [k,x] of SW.votes){if(x.p!=="a"||x.v
 function renderMatches(){
   const m=swMatches();const n=$("#swBtn");
   if(n){n.classList.toggle("has",m.length>0);$("#swSub").textContent=m.length?tx(m.length===1?"1 match below":"{n} matches below",{n:m.length}):tx("Both say yes and it's a match");}
-  $("#swMatches").innerHTML=m.length?'<p class="swmatch-lab">'+tx("You both said yes to:")+'</p><div class="swmatch">'+m.slice(0,8).map(c=>'<button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button>').join("")+'</div>':"";
+  $("#swMatches").innerHTML=m.length?'<p class="swmatch-lab">'+tx("You both said yes to:")+'</p><div class="swmatch">'+m.slice(0,8).map(c=>'<span class="swm"><button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button><button type="button" class="swx" data-swx="'+c.id+'" aria-label="'+esc(tx("Remove match: {show}",{show:c.t}))+'">×</button></span>').join("")+'</div>':"";
 }
 function swBuild(){
   const R=getRec();let rows=R.rows.filter(r=>!S.skip.s.has(r.c.id)&&!S.skip[SW.me].has(r.c.id));
@@ -588,7 +597,7 @@ function swRender(soft){
   const left=SW.deck.length-SW.i;const other=SW.me==="a"?"b":"a";
   $("#swProg").textContent=left>0?tx("{i} of {n}",{i:SW.i+1,n:SW.deck.length}):"";
   if(left<=0){const m=swMatches();
-    $("#swMain").innerHTML='<div class="swdone"><h2 id="swTitle">'+esc(tx("Done, {name}!",{name:S.names[SW.me]}))+'</h2><p class="muted">'+(m.length?tx("Your matches are on Tonight, under Our pick."):esc(tx("No match yet. Let {name} pick too.",{name:S.names[other]})))+'</p>'+
+    $("#swMain").innerHTML='<div class="swdone"><h2 id="swTitle">'+esc(tx("Done, {name}!",{name:S.names[SW.me]}))+'</h2><p class="muted">'+(m.length?tx("Your matches are on Tonight, under Pick together."):esc(tx("No match yet. Let {name} pick too.",{name:S.names[other]})))+'</p>'+
       (m.length?'<div class="swmatch" style="justify-content:center;flex-wrap:wrap">'+m.slice(0,6).map(c=>'<button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button>').join("")+'</div>':'')+'</div>';
     $("#swBtns").innerHTML='<div class="wide"><button type="button" data-swp="'+other+'">'+esc(tx("Now {name}",{name:S.names[other]}))+'</button><button type="button" id="swReset">'+tx("Start over")+'</button></div>';return;}
   const c=SW.deck[SW.i];const u=posterUrl(c.id);const otherYes=swVoteOf(other,c.id)===1;
@@ -602,10 +611,14 @@ async function swVote(v){
   // a clear Yes/No stamp first, then the card flies off, so you can see your answer landed
   const card=$("#swCard");if(card){card.insertAdjacentHTML("beforeend",'<span class="swstamp '+(v?"yes":"no")+'" aria-hidden="true">'+esc(v?tx("Yes!"):tx("No"))+'</span>');
     setTimeout(()=>{card.style.transform="translateX("+(v?120:-120)+"%) rotate("+(v?8:-8)+"deg)";card.style.opacity="0";},550);}
-  if(v===1&&swVoteOf(other,c.id)===1)toast(esc(tx("Match! You both want to watch {show}",{show:c.t})));
+  if(v===1&&swVoteOf(other,c.id)===1){toast(esc(tx("Match! You both want to watch {show}",{show:c.t})));
+    if(window.SAApp&&SAApp.askReview)setTimeout(()=>SAApp.askReview(),2500);}
   const ref=db.collection("swipe").doc(p+"_"+c.id);queue(ref.path,()=>ref.set(d));
   setTimeout(()=>{SW.busy=false;SW.i++;swRender();},card?800:180);
 }
+/* remove a match: your yes becomes a no, so it is gone for both of you */
+function swDismiss(id){const p=QR.me==="b"?"b":"a";const d={p,id,v:0,at:Date.now()};SW.votes.set(p+"_"+id,d);
+  const ref=db.collection("swipe").doc(p+"_"+id);queue(ref.path,()=>ref.set(d));renderMatches();}
 async function swReset(){const p=SW.me;for(const [k,x] of [...SW.votes]){if(x.p!==p)continue;SW.votes.delete(k);const ref=db.collection("swipe").doc(k);queue(ref.path,()=>ref.delete());}swBuild();swRender();}
 /* swipe with a finger */
 (function(){let x0=null,dx=0;const M=()=>$("#swMain");
@@ -693,6 +706,8 @@ function renderStats(){
   $("#genTime").innerHTML=gl.length?gl.map(([g,m])=>'<li><span>'+(GN[g]||g)+'</span><span class="num">'+Math.round(m/yM*100)+'%</span></li>').join(""):'<li class="empty">'+tx("No genres yet.")+'</li>';
 }
 function renderEmpty(){const e=$("#emptyState");if(!e)return;e.hidden=W.length>0;document.body.classList.toggle("nodata",!W.length);
+  checkLinked();
+  if(!W.length&&LINKED){e.innerHTML='<h2>'+tx("Your Trakt is still empty")+'</h2><p class="muted">'+tx("Find a show you've seen under Discover and tap Watched, or import your Netflix history under Settings → Data.")+'</p><div class="actions"><button class="btn primary" type="button" data-tabgo="find">'+tx("Discover shows")+'</button><button class="btn" type="button" id="emGear">'+tx("Open settings")+'</button></div>';return;}
   if(!W.length)e.innerHTML='<h2>'+tx("Nothing here yet")+'</h2><p class="muted">'+tx("Two on the Couch builds everything from what you've watched on Trakt. Link Trakt in the settings and refresh, or find a show under Discover and check off an episode.")+'</p><p class="muted">'+tx("New to Trakt? Import your Netflix history under Settings → Data.")+'</p>'+
     '<div class="actions"><button class="btn primary" type="button" id="emGear">'+tx("Open settings")+'</button><button class="btn" type="button" data-tabgo="find">'+tx("Discover shows")+'</button></div>';
   // not linked and alone (outside the demo): checking off can't work yet, so point to linking and the demo instead of Discover
@@ -768,7 +783,9 @@ document.addEventListener("click",e=>{
     if(b.closest("#finPicks")){renderFinPicks();if(FIN&&S.r.a[FIN.id]>=0&&S.r.b[FIN.id]>=0)setTimeout(closeFinale,700);}return}
   if(b.dataset.tick){const [sid,se,ep]=b.dataset.tick.split(":").map(Number);b.disabled=true;addTick(sid,se,ep).then(ok=>{if(ok===false)b.disabled=false;});return}
   if(b.dataset.undo){undoTick(b.dataset.undo);return}
-  if(b.dataset.linktrakt){$("#toast").hidden=true;if(!$("#epSheet").hidden)closeEps();openSettings(true);return}
+  if(b.dataset.sinfo){toast(esc(tx("Expected: the score each of you will probably give, from 0 (didn't like) to 4 (loved it). Trakt ★: the average of all Trakt users, out of 10.")));clearTimeout(toastT);toastT=setTimeout(()=>{$("#toast").hidden=true;},10000);return}
+  if(b.dataset.linktrakt&&window.SAApp&&window.SAApp.demo&&window.SAApp.demo()){toast(esc(tx("The demo doesn't use Trakt. Tap Use my own shows at the top to link your own.")));return}
+  if(b.dataset.linktrakt){$("#toast").hidden=true;if(!$("#epSheet").hidden)closeEps();openSettings(true);const tf=document.querySelector('[data-fold="trakt"]');if(tf)tf.open=true;return}
   if(b.dataset.startdemo){window.SAApp&&window.SAApp.startDemo&&window.SAApp.startDemo();return}
   if(b.dataset.open){const id=+b.dataset.open;OPEN.has(id)?OPEN.delete(id):OPEN.add(id);renderRate();return}
   if(b.dataset.mon){MSEL=b.dataset.mon;renderStats();return}
@@ -780,6 +797,7 @@ document.addEventListener("click",e=>{
   if(b.id==="pausedBtn"){UI.showPaused=!UI.showPaused;renderTonight();return}
   if(b.id==="finClose"){closeFinale();return}
   if(b.id==="swBtn"){swOpen();return}
+  if(b.dataset.swx){swDismiss(+b.dataset.swx);return}
   if(b.id==="swClose"||b.dataset.swclose){swClose();return}
   if(b.dataset.swp){SW.me=b.dataset.swp;QR.me=SW.me;lsSet("totc.me",SW.me);swBuild();swRender();return}
   if(b.dataset.swv!==undefined){swVote(+b.dataset.swv);return}
@@ -831,7 +849,7 @@ $("#namesForm").addEventListener("submit",e=>{e.preventDefault();
 let qt;$("#q").addEventListener("input",e=>{clearTimeout(qt);qt=setTimeout(()=>{UI.q=e.target.value;UI.rateN=30;renderRate();},150)});
 /* ---------- Ontdek: zoeken in heel Trakt ---------- */
 const FIND=new Map();let FINDRES=[],FINDQ=null,findSeq=0;const NLTXT=new Map();
-async function traktGet(path,auth){const h=auth&&window.SAApp.authHeaders?await window.SAApp.authHeaders():TRAKT_HDR;const r=await fetch("https://api.trakt.tv"+path,{headers:h});if(!r.ok)throw new Error(tx("Trakt error {code}",{code:r.status}));return r.json();}
+async function traktGet(path,auth){const h=auth&&window.SAApp.authHeaders?await window.SAApp.authHeaders():TRAKT_HDR;const r=await fetch("https://api.trakt.tv"+path,{headers:h});if(r.status===401&&auth){window.SAApp.markRelogin&&window.SAApp.markRelogin();const e=new Error(tx("Link expired"));e.code="relogin";throw e;}if(!r.ok)throw new Error(tx("Trakt error {code}",{code:r.status}));return r.json();}
 function findObj(s){const id=s.ids.trakt;const known=byId.get(id)||C.find(x=>x.id===id);
   const o={id,sl:s.ids.slug,t:s.title,y:s.year,g:s.genres||[],n:s.network||"",r:s.rating||0,v:s.votes||0,ae:s.aired_episodes||0,st:(s.status||"")[0],
     o:s.overview||"",tr:s.trailer||"",pp:((s.images&&s.images.poster)||[])[0]||"",wl:known?known.wl:0,known};
@@ -862,7 +880,7 @@ async function runFind(q,mode){
     renderFind();
     if(I18N.lang!=="en")await Promise.all(FINDRES.map(async o=>{if(NLTXT.has(o.id))return;try{const t=await traktGet("/shows/"+o.id+"/translations/"+I18N.lang);const nl=(t||[]).find(x=>x.overview);NLTXT.set(o.id,nl?nl.overview:"");}catch(e){NLTXT.set(o.id,"");}}));
     if(seq===findSeq)renderFind();
-  }catch(e){if(seq===findSeq){$("#findNote").textContent=/not linked|no_token/i.test(String(e&&e.message||e))?tx("Link Trakt to see your watchlist."):loadErr(e);}}
+  }catch(e){if(seq===findSeq){if(e&&e.code==="relogin"){$("#findNote").innerHTML=esc(tx("Trakt no longer accepts this link. Link again: your check-offs are waiting and go to Trakt afterwards."))+' <button class="linkbtn" type="button" data-linktrakt="1">'+esc(tx("Link again"))+'</button>';return}const nl=e&&e.code==="no_token"||/not linked|no_token/i.test(String(e&&e.message||e))||String(e&&e.message||e)===tx("Not linked to Trakt");if(nl)$("#findNote").innerHTML=esc(tx("Link Trakt to see your watchlist."))+' <button class="linkbtn" type="button" data-linktrakt="1">'+esc(tx("Link Trakt"))+'</button>';else $("#findNote").textContent=loadErr(e);}}
 }
 function findState(o){
   const k=o.known;

@@ -1,0 +1,139 @@
+# Hulp
+
+## Zo begin je
+
+In vijf minuten klaar. Eerst rondkijken? Kies op het eerste scherm **Eerst de demo proberen, zonder Trakt**. Klaar met rondkijken? Tik bovenaan op **Mijn eigen series gebruiken**. In de demo zie je Trakt en de bank niet in Instellingen.
+
+1. **Installeer de app.** Android: via Google Play. iPhone of computer: open [de webversie](https://two-on-the-couch.twoonthecouch-app.workers.dev). Op een iPhone tik je in Safari op Deel → Zet op beginscherm. De webversie werkt hetzelfde, alleen zonder meldingen.
+2. **Koppel Trakt.** Trakt is een gratis dienst die bijhoudt wat je kijkt; de app haalt alles daaruit. Tik op **Trakt koppelen**, bij de eerste start of later via het tandwiel → Trakt. De app toont een code en kopieert hem meteen. Tik op de link, log in bij Trakt of maak een account (met Google gaat dat in één tik), plak de code en tik op autoriseren. Ga dan terug naar de app: daar staat **Gekoppeld**.
+3. **Maak je bank aan.** Tik op **Bank aanmaken**. Je krijgt een bankcode van 8 tekens, zoals ABCD-2345. Dat is een andere code dan die van Trakt. Deel hem met **Code delen**.
+4. **Laat je partner meedoen.** Je partner installeert de app en koppelt ook Trakt; dat moet op elke telefoon, ook met één gedeeld account. Daarna vult je partner de bankcode in bij *Of doe mee met de code van je partner* en tikt op **Meedoen**.
+5. **Kies jullie diensten en namen.** Tips die je meteen kunt kijken, krijgen een oranje markering; je blijft tips van alle diensten zien. Jullie namen blijven op je telefoon.
+6. **Beoordeel een paar series.** Op Vanavond staat **Beoordeel 10 series voor betere tips**: tik op Starten en geef elk een score aan series die je al zag. Dat kost ongeveer een minuut. Tikte je op Niet nu? Je vindt het later bij Wij → Snel beoordelen.
+
+Kijk je vooral Netflix? Importeer na het koppelen je Netflix-geschiedenis via Instellingen → Gegevens.
+
+## Zo gebruik je de app
+
+De vier tabbladen staan onderaan (op een computer bovenaan). Op Vanavond en Aanbevolen kies je bovenaan wie er kijkt: Samen, of een van jullie.
+
+- **Vanavond.** Verder kijken, één tip voor jullie samen (Onze keuze), Samen kiezen en Binnenkort. Met de filterknop (het icoon rechts naast Samen en jullie namen; op een computer staat er Filters) kies je de lengte van een aflevering, waar jullie zin in hebben en jullie diensten.
+- **Wij.** Scoor series die jullie zagen, zie per genre wie wat waardeert en welke van jullie series op welke dienst staan.
+- **Aanbevolen.** Tips met de score die jullie er elk waarschijnlijk aan geven.
+- **Ontdek.** Zoek een serie, kijk wat populair is op Trakt of open jullie watchlist.
+
+### Kiezen
+
+**Scores.** Je beoordeelt series met een score van 0 tot 4: Niet leuk, Matig, Oké, Leuk of Geweldig. Zag je een serie niet? Tik op Niet gezien. Bij een tip staat **Verwacht**: de score die jullie elk waarschijnlijk geven, op dezelfde schaal. **Trakt ★** is het gemiddelde van alle Trakt-gebruikers, op 10. Tik op Verwacht ⓘ voor die uitleg.
+
+**Het ⋯-menu.** Bij een serie in Verder kijken vind je *Waar waren we?* (een samenvatting zonder spoilers), de afleveringen en Pauzeren. Bij Onze keuze vind je Andere keuze en Niet interessant. Tik je op de poster, dan open je de serie op Trakt.
+
+**Samen kiezen.** Swipe allebei, ieder op je eigen telefoon (dan heb je een bank nodig) of om de beurt op één telefoon: tik dan bovenaan op de naam van wie er kiest. Je kunt ook op Ja! of Nee tikken. Zeggen jullie allebei ja, dan is het een match. Matches staan direct onder Samen kiezen; tik erop om er Onze keuze van te maken. Een ja telt 7 dagen. Met het kruisje haal je een match weg voor jullie allebei.
+
+### Kijken
+
+**Afvinken.** Tik in Verder kijken op de knop met de volgende aflevering, bijvoorbeeld S02E07. Achterstand? Open via ⋯ de afleveringen en tik op de laatste die jullie zagen. Alles daarvoor gaat mee naar Trakt. Vergissing? Tik op **Ongedaan maken** in de melding onderin, zolang die in beeld is. Melding al weg? Dan staat de aflevering meestal al in Trakt: tik op de poster van de serie (die opent Trakt), haal de aflevering daar uit je kijkgeschiedenis (History) en tik daarna in Instellingen → Gegevens op **Nu verversen**.
+
+**In Trakt.** Staat er bij een serie *In Trakt* in plaats van een aflevering? Dan is er een aflevering overgeslagen. Tik erop, vink hem op Trakt af en tik daarna in Instellingen → Gegevens op **Nu verversen**.
+
+**Een nieuwe serie beginnen.** Zoek hem bij Ontdek, tik op **Gezien** en kies de laatste aflevering die jullie zagen. Hij verschijnt binnen enkele seconden in Verder kijken. Met **Watchlist** bewaar je hem voor later.
+
+**Pauzeren.** Met ⋯ → Pauzeren haal je een serie uit Verder kijken. Terughalen: tik op **Gepauzeerd**, dan ⋯ bij de serie → Hervatten.
+
+**Meldingen (Android).** Instellingen → Meldingen → Meldingen aanzetten. Om 17:30 krijg je een melding als er een nieuwe aflevering is of een serie van je watchlist begint, ook als de app dicht is.
+
+## Foutmeldingen en wat je doet
+
+?? Koppeling verlopen · Afvinken wacht: koppel Trakt opnieuw
+Trakt accepteert je koppeling niet meer. Ga naar Instellingen → Trakt en tik op **Opnieuw koppelen**. Wat je intussen afvinkte, gaat daarna alsnog naar Trakt.
+
+?? Koppelen mislukt: Code verlopen · Geweigerd · Code al gebruikt · Ongeldige code
+De code van Trakt is 10 minuten geldig en werkt maar één keer. Tik op **Opnieuw proberen** en gebruik de nieuwe code. Bij Geweigerd tikte je op Trakt op weigeren in plaats van autoriseren.
+
+?? Trakt niet bereikbaar · Trakt gaf fout … · Verversen mislukt
+Controleer je internet. Werkt dat, dan heeft Trakt even een storing: probeer het later opnieuw via Instellingen → Gegevens → **Nu verversen**. Blijft het misgaan? Stuur ons de melding via **Feedback sturen**.
+
+?? Geen verbinding met Trakt. Je afvinkingen zijn bewaard…
+Geen probleem: de app probeert het vanzelf opnieuw zodra je weer internet hebt.
+
+?? Geen verbinding
+Bank aanmaken of meedoen lukt alleen met internet. Controleer wifi of mobiele data en probeer het opnieuw. Blijft *Jullie bank klaarzetten…* staan? Sluit de app, zet internet aan en probeer het nog eens.
+
+?? Geen bank gevonden met die code · De code heeft 8 tekens
+Controleer de code op de telefoon van je partner, in Instellingen → Jullie bank. Er zitten geen O, I, 0 of 1 in de code.
+
+?? Deze bank heeft al twee telefoons
+Neem je een plek over, bijvoorbeeld op een nieuwe telefoon? Kies dan of jij de bank aanmaakte of meedeed. Wie de code destijds deelde, heeft de bank meestal aangemaakt. Verkeerd gekozen? Tik op **Bank verlaten** en doe opnieuw mee.
+
+?? Staat al in Trakt
+De aflevering is al naar Trakt gestuurd. Tik op **Openen op Trakt** in de melding (of op de poster van de serie), haal de aflevering daar uit je kijkgeschiedenis en tik daarna in Instellingen → Gegevens op **Nu verversen**.
+
+?? Jullie bank is opgeheven
+Je partner heeft de bank opgeheven. Alles van de bank is gewist, ook jullie scores. Wat je vanaf nu scoort, bewaart de app op deze telefoon. Samen verder? Maak een nieuwe bank aan en deel de code.
+
+?? Verbinding met jullie gedeelde opslag is weggevallen · Opslaan mislukt
+Controleer je internet en sluit en open de app.
+
+?? Dat lukte niet · Laden lukt nu niet
+Controleer je internet en probeer het zo opnieuw. Blijft het misgaan? Sluit de app en open hem opnieuw.
+
+?? Koppel eerst Trakt
+Zonder Trakt kun je niet afvinken en geen watchlist gebruiken. Tik op **Trakt koppelen**.
+
+## Veelgestelde vragen
+
+### Starten
+
+?? Moet ik een account maken bij Two on the Couch?
+Nee. Jullie bank werkt met alleen een code: geen e-mail, geen wachtwoord.
+
+?? Kan ik de app ook alleen gebruiken?
+Ja, kies Voorlopig alleen ik. Een bank aanmaken kan later in Instellingen → Jullie bank.
+
+?? Ik zie nog geen tips. Hoe komt dat?
+Koppel Trakt en scoor een paar series bij Wij. Tik daarna in Instellingen → Gegevens op Nu verversen. Is je Trakt nog leeg, bijvoorbeeld omdat je het account net maakte? Zoek dan bij Ontdek series die je zag en tik op **Gezien**, of importeer je Netflix-geschiedenis via Instellingen → Gegevens.
+
+?? Wat kost het?
+Niets. Two on the Couch is gratis, zonder reclame en open source.
+
+### Trakt
+
+?? Hebben we allebei een Trakt-account nodig?
+Nee. Eén gedeeld account werkt, maar koppel het wel op beide telefoons. Hebben jullie elk een eigen account? Zet dan in Instellingen → Jullie bank **We hebben elk een eigen Trakt-account** aan (dat kan zodra je een bank hebt). Wat je daarna afvinkt, gaat naar beide accounts.
+
+?? Ik gaf Trakt toestemming, maar de app zegt Nog niet gekoppeld.
+De app is waarschijnlijk gesloten terwijl je bij Trakt was. Tik opnieuw op **Trakt koppelen** en gebruik de nieuwe code.
+
+?? Een ander Trakt-account gebruiken?
+Ga naar Instellingen → Trakt, tik op **Ontkoppelen** en daarna op **Trakt koppelen**. Log bij Trakt in met het andere account.
+
+?? Waarom staat een serie niet bij onze dienst?
+Het aanbod verschilt per land. Controleer Land voor streamingdiensten in Instellingen → Taal en regio. Het aanbod wordt vanzelf bijgewerkt.
+
+### Bank
+
+?? Nieuwe telefoon of de app opnieuw geïnstalleerd?
+Koppel Trakt en vul jullie bankcode in bij Meedoen. De code staat op de andere telefoon in Instellingen → Jullie bank. Geen bank? Dan staan je scores alleen op je oude telefoon. Maak een bank aan, dan gaan ze voortaan mee.
+
+?? Bankcode kwijt?
+De code staat op elke telefoon op de bank, in Instellingen → Jullie bank. Bewaar hem ook buiten de app: stuur hem met **Code delen** naar jezelf. Is er geen telefoon met de code meer? Dan kun je niet terug naar die bank; maak een nieuwe aan.
+
+?? We gebruikten de app eerst apart. Wat gebeurt er met onze scores?
+Wie de bank aanmaakt, neemt zijn scores mee. De scores van wie meedoet, gaan niet mee. Laat dus wie de meeste scores heeft de bank aanmaken.
+
+?? Hoe verlaat of verwijder ik onze bank?
+Onderaan Instellingen → Jullie bank, en je tikt twee keer om te bevestigen. **Bank verlaten** haalt alleen jouw telefoon van de bank; je ziet daarna de scores van de bank niet meer op deze telefoon. **Bank opheffen** wist alles van jullie bank voor jullie allebei: scores, afvinkingen, keuzes, verborgen en gepauzeerde series en de code. Wat in Trakt staat, blijft daar.
+
+### Problemen
+
+?? Per ongeluk op Niet interessant getikt?
+Tik meteen op **Ongedaan maken** in de melding. Melding al weg? Ga naar Aanbevolen, kies dezelfde kijker (Samen of een naam) en tik bovenaan, naast het aantal series, op **… verborgen tonen**. Let op: dat haalt alle verborgen series van die kijker terug.
+
+?? Ik krijg geen meldingen.
+Staan ze aan in Instellingen → Meldingen? Kijk dan ook in de Android-instellingen → Apps → Two on the Couch → Meldingen.
+
+## Hulp nodig?
+
+Loop je vast of heb je een idee? Tik in Instellingen → Over de app op **Feedback sturen**, of mail naar [twoonthecouch.app@gmail.com](mailto:twoonthecouch.app@gmail.com). We lezen alles.
+
+Wat de app met je gegevens doet, lees je in het [privacybeleid](https://github.com/twoonthecouchapp/two-on-the-couch/blob/main/PRIVACY.md) (Engels). Kort: je maakt geen account bij ons en er is geen reclame. Gebruik je een bank, dan staan jullie scores, afvinkingen en keuzes op een server van Google (Firebase), en alleen de telefoons op jullie bank kunnen ze lezen. Zonder bank blijven je scores en keuzes op je telefoon.

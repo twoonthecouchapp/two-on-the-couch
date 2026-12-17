@@ -21,7 +21,9 @@ if WEBAPP:  # web version (iPhone & browsers): the TMDB key stays on the server,
 if os.environ.get("TOTC_STORE") == "play": cfg["store"] = "play"  # Google Play build
 if os.environ.get("TOTC_EMULATOR"): cfg.setdefault("firebase", {})["emulator"] = True  # tests only
 dicts = {os.path.basename(f)[:-5]: json.load(open(f)) for f in glob.glob(os.path.join(ROOT, "i18n", "??.json"))}
-boot = "window.TOTC_CONFIG=" + json.dumps(cfg) + ";window.TOTC_DICTS=" + json.dumps(dicts, ensure_ascii=False) + ";\n" + rd(WEB, "i18n.js")
+import sys; sys.path.insert(0, WEB); import helpmd
+HELP = helpmd.build(os.path.join(WEB, "help"))  # help & FAQ per language, from web/help/<lang>.md
+boot = "window.TOTC_CONFIG=" + json.dumps(cfg) + ";window.TOTC_DICTS=" + json.dumps(dicts, ensure_ascii=False) + ";window.TOTC_HELP=" + json.dumps(HELP, ensure_ascii=False) + ";\n" + rd(WEB, "i18n.js")
 body = rd(WEB, "body.html")
 model = rd(WEB, "model3.js").replace("var MD=null;", "let MD=null;")
 app = rd(WEB, "app.js").replace("/*MODEL*/", model)
@@ -53,6 +55,18 @@ html = f"""<!doctype html>
 if os.path.exists(WWW): shutil.rmtree(WWW)
 os.makedirs(os.path.join(WWW, "runners"))
 open(os.path.join(WWW, "index.html"), "w", encoding="utf-8").write(html)
+# the same help as a page of its own (linked from the store listing and the web)
+HELP_CSS = ("body{margin:0;background:#0E1016;color:#EDEAE4;font:16px/1.55 Figtree,system-ui,sans-serif}main{max-width:680px;margin:0 auto;padding:24px 20px 64px}"
+            "h2,h3,h4{font-family:'Bricolage Grotesque',system-ui,sans-serif;line-height:1.2}h2{font-size:1.9rem;margin:.4em 0 .6em}h3{font-size:1.35rem;margin:1.8em 0 .5em}h4{font-size:1.05rem;margin:1.4em 0 .4em;color:#D9A441}"
+            "a{color:#E8A33D}.faq{border:1px solid #2A2E38;border-radius:12px;padding:10px 14px;margin:8px 0;background:#161922}.faq summary{cursor:pointer;font-weight:600}.faq p{margin:.6em 0 .2em}"
+            ".lang{float:right;font-size:.9rem}.lang a{margin-left:10px}li{margin:.3em 0}"
+            "@media (prefers-color-scheme:light){body{background:#FAF7F2;color:#1B1D22}.faq{background:#fff;border-color:#E6E0D6}h4{color:#A8651C}a{color:#A8651C}}")
+help_html = ('<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+             '<meta name="color-scheme" content="dark light"><title>Two on the Couch · Help</title><style>' + FACES + HELP_CSS + '</style></head><body><main>'
+             '<nav class="lang"><a href="?lang=nl">Nederlands</a><a href="?lang=en">English</a></nav>'
+             + "".join(f'<section data-lang="{k}" hidden>{v}</section>' for k, v in HELP.items()) +
+             '</main><script>(function(){var q=new URLSearchParams(location.search).get("lang");var l=q||((navigator.language||"en").slice(0,2)==="nl"?"nl":"en");'
+             'var s=document.querySelector(\'[data-lang="\'+l+\'"]\')||document.querySelector(\'[data-lang="en"]\');s.hidden=false;document.documentElement.lang=s.dataset.lang;})();</script></body></html>')
 shutil.copy(os.path.join(SRC, "engine.js"), WWW)
 shutil.copy(os.path.join(SRC, "runner.js"), os.path.join(WWW, "runners", "check.js"))
 shutil.copy(os.path.join(SEED, "shows.json"), WWW)
@@ -60,6 +74,7 @@ shutil.copytree(os.path.join(SEED, "p"), os.path.join(WWW, "p")) if os.path.isdi
 shutil.copytree(os.path.join(WEB, "icons"), os.path.join(WWW, "icons"))
 shutil.copytree(os.path.join(WEB, "demo"), os.path.join(WWW, "demo"))  # sample couple for "look around first"
 shutil.copytree(os.path.join(WEB, "fonts"), os.path.join(WWW, "fonts"), ignore=shutil.ignore_patterns("*.txt"))
+open(os.path.join(WWW, "help.html"), "w", encoding="utf-8").write(help_html)
 if WEBAPP:
     shutil.copytree(os.path.join(WEB, "pwa"), os.path.join(WWW, "pwa"))
     json.dump({"name": "Two on the Couch", "short_name": "Couch", "start_url": ".", "scope": ".", "display": "standalone",

@@ -120,6 +120,8 @@ section[role="tabpanel"]{display:grid;gap:18px;padding-top:4px}
 .why::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--glow);margin-right:7px;vertical-align:1px}
 .score{display:flex;gap:12px;flex-wrap:wrap;font-size:0.8125rem;color:var(--muted);align-items:center}
 .score b{font-family:var(--display);font-size:1rem;color:var(--fg)}
+.score .sinfo{all:unset;cursor:pointer;color:inherit;font:inherit;padding:6px 2px;margin:-6px -2px}
+.score .sinfo:focus-visible{outline:2px solid var(--glow);border-radius:4px}
 .score .pa b{color:var(--a)} .score .pb b{color:var(--b)}
 
 /* verder kijken: horizontale rij */
@@ -552,3 +554,18 @@ body.insettings nav.tabs button[aria-selected="true"]{background:none;border-col
 @keyframes swstamp{from{opacity:0;scale:1.4}to{opacity:1;scale:1}}
 @media (prefers-reduced-motion:reduce){.qr.sw .swstamp{animation:none}}
 .svcrows li{align-items:flex-start}.svcrows li>span:first-child{white-space:normal}.svcnames{display:block;margin-top:2px}.svcrows li>span:last-child{flex:none;max-width:45%;text-align:right}
+.swmatch .swm{flex:none;display:flex;align-items:center;gap:2px}
+.swmatch .swx{border:0;background:none;color:var(--muted);font-size:1.125rem;line-height:1;padding:8px 6px;min-width:32px;min-height:40px;max-width:none;cursor:pointer;border-radius:8px}
+.swmatch .swx:hover{color:var(--fg)}
+.appset .danger{margin-top:14px;padding-top:12px;border-top:1px solid var(--line, rgba(127,127,127,.25))}
+
+/* help & FAQ in the settings */
+.helpdoc{font-size:.9375rem;line-height:1.5}
+.helpdoc h3{font-family:var(--display);font-size:1.1rem;margin:1.2em 0 .4em}
+.helpdoc h4{font-size:.95rem;margin:1em 0 .3em;color:var(--muted)}
+.helpdoc ol,.helpdoc ul{padding-left:1.2em;margin:.4em 0}.helpdoc li{margin:.3em 0}
+.helpdoc p{margin:.5em 0}
+.helpdoc .faq{border:1px solid var(--line,rgba(127,127,127,.25));border-radius:12px;padding:8px 12px;margin:6px 0}
+.helpdoc .faq summary{cursor:pointer;font-weight:600}
+.helpdoc a{color:var(--glow)}
+.helpdoc .toc,.toc{font-size:.875rem;margin:.2em 0 1em;line-height:1.8}

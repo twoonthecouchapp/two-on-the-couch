@@ -10,6 +10,7 @@ import {initializeFirestore, persistentLocalCache, connectFirestoreEmulator, get
 import {Capacitor, CapacitorHttp, registerPlugin} from "@capacitor/core";
 import {LocalNotifications} from "@capacitor/local-notifications";
 import {App} from "@capacitor/app";
+import {InAppReview} from "@capacitor-community/in-app-review";
 
 const BackgroundRunner = registerPlugin("BackgroundRunner");
 const SaIcon = registerPlugin("SaIcon");
@@ -237,11 +238,12 @@ async function runRefresh(full) {
     ls.set("totc.notAt", 0); // check again and plan notifications after a refresh
     await watchQueues(); for (const w of WL) if (w.status === "klaar") db.doc("watch/" + w.id).delete().catch(() => {});
     ls.set("totc.refMsg", (s.newWatched.length ? tx("Newly watched: {list}.", {list: s.newWatched.slice(0, 5).join(", ")}) + " " : "") + (s.newCands ? tx("{n} new recommendations.", {n: s.newCands}) : ""));
-    await feedRunner(D);
+    await feedRunner(D); ls.set("totc.relogin", null);
     setProgress(""); location.reload();
   } catch (e) {
     Dmem = null; // don't use half-updated data
-    setProgress(""); toastApp(e.code === "no_token" ? e.message : tx("Refresh failed: {why}", {why: e.message}));
+    setProgress("");
+    if (e.code === "relogin") markRelogin(); else toastApp(e.code === "no_token" ? e.message : !e.status && /fetch|network|load failed|timed? ?out|reach/i.test(String(e.message)) ? tx("Can't reach Trakt. Check your connection and try again.") : tx("Refresh failed: {why}", {why: e.message}));
   } finally { busy = false; }
 }
 /* ---------- separate Trakt accounts on one couch ----------
@@ -303,6 +305,7 @@ function couchView(D) {
 
 /* follow the queues with listeners: Firestore then only reads what changes */
 let TK = [], WL = [], qReady = null;
+const settled = t => Date.now() - (t.at || 0) > 6000; // a check-off can still be undone for 6 s: send it after that
 function watchQueues() {
   if (qReady) return qReady;
   qReady = getDb().then(db => Promise.all([
@@ -325,13 +328,16 @@ async function runSync() {
     const sentBefore = x => x.to && Object.keys(x.to).length;
     for (const t of TK) if (t.status === "wacht" && sentBefore(t)) db.doc("ticks/" + t.id).merge({status: "klaar", syncedAt: Date.now()});
     for (const w of WL) if ((w.status === "wacht" || w.status === "verwijder") && sentBefore(w)) (w.status === "verwijder" ? db.doc("watch/" + w.id).delete() : db.doc("watch/" + w.id).merge({status: "klaar", syncedAt: Date.now()}));
-    const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !sentBefore(t)), t => `${t.sid}:${t.s}:${t.e}`);
+    const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !sentBefore(t) && settled(t)), t => `${t.sid}:${t.s}:${t.e}`);
     const watch = WL.filter(w => (w.status === "wacht" || w.status === "verwijder") && !sentBefore(w))
       .map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
     for (const t of tdup) db.doc("ticks/" + t.id).merge({status: "klaar", syncedAt: Date.now(), dup: true});   // the same episode checked off twice: send once
     if (!ticks.length && !watch.length) return;
     if (!(await E.linked())) return;
     const out = await E.push(ticks, watch);
+    if (out.offline && !ls.get("totc.offlineSaid")) { ls.set("totc.offlineSaid", 1); toastApp(tx("No connection with Trakt. Your check-offs are saved and go to Trakt later.")); }
+    if (!out.offline) ls.set("totc.offlineSaid", null);
+    if (out.done.length || out.wdone.length) ls.set("totc.relogin", null);
     for (const id of out.done) { const t = ticks.find(x => x.id === id); db.doc("ticks/" + id).set({...strip(t), status: "klaar", syncedAt: Date.now()}); }
     for (const [id, why] of Object.entries(out.failed)) { const t = ticks.find(x => x.id === id); db.doc("ticks/" + id).set({...strip(t), status: "fout", reason: why}); }
     for (const id of out.wdone) { const w = watch.find(x => x.id === id); w.op === "add" ? db.doc("watch/" + id).set({...strip(w), status: "klaar", syncedAt: Date.now()}) : db.doc("watch/" + id).delete(); }
@@ -340,7 +346,8 @@ async function runSync() {
     if (out.done.length) { const D = await currentData(); const w = new Set(D.w.map(x => x[0]));
       if (ticks.some(t => out.done.includes(t.id) && !w.has(t.sid))) setTimeout(() => runRefresh(false), 1500); }
   } catch (e) {
-    if (e.code === "no_token" || e.code === "relogin") toastApp(tx("Checking off is waiting: link Trakt again (gear)."));
+    if (e.code === "relogin") markRelogin();
+    else if (e.code === "no_token") toastApp(tx("Checking off is waiting: link Trakt again (gear)."));
     else console.warn(e);
   } finally { syncing = false; }
 }
@@ -362,7 +369,7 @@ async function syncSeparate(db) {
   const old = x => Date.now() - (x.at || 0) > 14 * 864e5;
   const isOpen = x => x.status === "wacht" || x.status === "verwijder";
   const finish = (coll, x) => coll === "watch" && x.status === "verwijder" ? db.doc("watch/" + x.id).delete() : db.doc(coll + "/" + x.id).merge({status: "klaar", syncedAt: Date.now()});
-  const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !(t.to && t.to[me])), t => `${t.sid}:${t.s}:${t.e}`);
+  const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !(t.to && t.to[me]) && settled(t)), t => `${t.sid}:${t.s}:${t.e}`);
   // a duplicate of an episode that this account already has or is getting now: mark it as sent here too
   const has = new Set(TK.filter(t => t.to && t.to[me]).map(t => `${t.sid}:${t.s}:${t.e}`));
   for (const t of tdup.concat(ticks.filter(t => has.has(`${t.sid}:${t.s}:${t.e}`)))) db.doc("ticks/" + t.id).merge({to: {[me]: Date.now()}});
@@ -370,6 +377,9 @@ async function syncSeparate(db) {
   const watch = WL.filter(w => isOpen(w) && !(w.to && w.to[me])).map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
   if (ticks.length || watch.length) {
     const out = await E.push(ticks, watch);
+    if (out.offline && !ls.get("totc.offlineSaid")) { ls.set("totc.offlineSaid", 1); toastApp(tx("No connection with Trakt. Your check-offs are saved and go to Trakt later.")); }
+    if (!out.offline) ls.set("totc.offlineSaid", null);
+    if (out.done.length || out.wdone.length) ls.set("totc.relogin", null);
     const mark = async (coll, x) => { const to = {...(x.to || {}), [me]: Date.now()}; await db.doc(coll + "/" + x.id).merge({to: {[me]: to[me]}});
       if (both({...x, to})) await finish(coll, x); };
     for (const id of out.done) await mark("ticks", ticks.find(x => x.id === id));
@@ -531,7 +541,10 @@ function setProgress(m) {
   let pct; for (const [k, base, span] of STAGES) if (m.startsWith(tx(k + "…").replace(/….*$/, "").slice(0, 12))) { pct = base + (span || 0) * part; break; }
   window.SABusy(true, m.replace(/…\s*\d+\/\d+$/, "…").replace(/…$/, ""), pct);
 }
-function toastApp(m) { const el = $("#toast"); if (!el) return; el.innerHTML = "<span>" + esc(m) + "</span>"; el.hidden = false; setTimeout(() => el.hidden = true, 6000); }
+function toastApp(m, extra) { const el = $("#toast"); if (!el) return; el.innerHTML = "<span>" + esc(m) + "</span>" + (extra || ""); el.hidden = false; setTimeout(() => el.hidden = true, 6000); }
+/* Trakt refused the link: remember it, show Link again in the settings, and offer it right away */
+function markRelogin() { ls.set("totc.relogin", 1); renderAppSettings();
+  toastApp(tx("Checking off is waiting: link Trakt again (gear)."), `<button class="linkbtn" type="button" data-linktrakt="1">${esc(tx("Link again"))}</button>`); }
 const KOFI = () => PLAY ? "" : CFG.kofi || "";
 const fmtWhen = ms => new Date(ms).toLocaleString(I18N.lang === "nl" ? "nl-NL" : "en-GB", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"});
 const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}"${String(k) === String(cur) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
@@ -544,8 +557,8 @@ async function linkTrakt(box, done, btn) {
   try {
     const dc = await E.deviceCode();
     box.innerHTML = `<p>${esc(tx("Go to"))} <a href="${esc(dc.verification_url)}" target="_blank" rel="noopener"><strong>${esc(dc.verification_url.replace("https://", ""))}</strong></a> ${esc(tx("and enter this code:"))}</p><p class="trcode">${esc(dc.user_code)}</p><p class="small muted">${esc(tx("Waiting for approval…"))}</p>`;
-    try { await navigator.clipboard.writeText(dc.user_code); } catch (e) {}
-    await E.pollDevice(dc); ls.set("totc.slug", null); mySlug().catch(() => {});
+    try { await navigator.clipboard.writeText(dc.user_code); box.insertAdjacentHTML("beforeend", `<p class="small muted">${esc(tx("Code copied"))}</p>`); } catch (e) {}
+    await E.pollDevice(dc); ls.set("totc.slug", null); ls.set("totc.relogin", null); mySlug().catch(() => {});
     box.innerHTML = `<p class="small">${esc(tx("Linked!"))}</p>`;
     runSync(); done && done();
   } catch (e) {
@@ -606,23 +619,27 @@ function couchHtml(hh) {
   if (!firebaseConfig()) return `<p class="small muted">${esc(tx("Sharing isn't set up in this build, so scores stay on this phone."))}</p>`;
   if (hh) return `<p class="small muted">${esc(tx("Scores, check-offs and the watchlist are shared with your partner's phone."))}</p>
       <p>${esc(tx("Your couch code:"))} <b class="trcode sm">${esc(fmtCode(hh.code))}</b></p>
-      <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button><button class="btn ghost" type="button" id="hhLeave">${esc(tx("Leave couch"))}</button></div>
+      <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button></div>
       <label class="toggle"><input type="checkbox" id="hhSep"${ls.get("totc.sep") ? " checked" : ""}> ${esc(tx("We each have our own Trakt account"))}</label>
       <p class="small muted" id="hhSepInfo">${esc(sepInfo())}</p>
-      <div class="row2"><button class="btn ghost" type="button" id="hhDelete">${esc(tx("Delete couch"))}</button></div>
-      <p class="small muted">${esc(tx("Leaving removes only this phone. Deleting removes everything of your couch from the server (scores, check-offs, swipes, the code), for both of you."))}</p>
-      <p class="small muted">${esc(tx("With your own accounts, episodes you check off in the app from now on go to both accounts. What you watched before stays in your own Trakt account and isn't copied; the app shows per show who got furthest."))}</p>`;
+      <p class="small muted" id="hhSepMore"${ls.get("totc.sep") ? "" : " hidden"}>${esc(tx("With your own accounts, episodes you check off in the app from now on go to both accounts. What you watched before stays in your own Trakt account and isn't copied; the app shows per show who got furthest."))}</p>
+      <div class="danger"><p class="small muted">${esc(tx("Leaving removes only this phone. Deleting removes everything of your couch from the server (scores, check-offs, swipes, the code), for both of you."))}</p>
+      <div class="row2"><button class="btn ghost" type="button" id="hhLeave">${esc(tx("Leave couch"))}</button><button class="btn ghost" type="button" id="hhDelete">${esc(tx("Delete couch"))}</button></div></div>`;
   return `<p class="small muted">${esc(tx("Share scores and check-offs with your partner. Anonymous: no account, no email, just a code."))}</p>
       <div class="row2"><button class="btn primary" type="button" id="hhNew">${esc(tx("Start a couch"))}</button></div>
       <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
       <div class="row2"><button class="btn" type="button" id="hhJoin">${esc(tx("Join"))}</button></div>`;
 }
+/* Firebase errors read like "Firebase: Error (auth/network-request-failed)": say what to do instead */
+const fbMsg = e => { const m = String(e && e.message || e);
+  if (/network|unavailable|offline|Failed to fetch|timed? ?out|deadline/i.test(m)) return tx("No connection. Check your internet and try again.");
+  return /^Firebase:/i.test(m) ? tx("That didn't work. Try again in a moment.") : m; };
 function bindCouch(root, after) {
   const on = (id, f) => { const b = root.querySelector("#" + id); if (b) b.onclick = f; };
   const msg = t => { const m = root.querySelector("#hhMsg"); if (m) m.textContent = t; };
-  on("hhNew", async () => { msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); } });
+  on("hhNew", async () => { msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(fbMsg(e)); } });
   const join = async (code, want) => { msg(tx("Joining…")); try { await joinHousehold(code, want); after(); } catch (e) {
-    if (e.code !== "full") { msg(e.message); return; }
+    if (e.code !== "full") { msg(fbMsg(e)); return; }
     const m = root.querySelector("#hhMsg"); if (!m) return;
     m.innerHTML = `${esc(e.message)}<span class="row2" style="margin-top:.5rem"><button class="btn" type="button" data-seat="a">${esc(tx("I started this couch"))}</button><button class="btn" type="button" data-seat="b">${esc(tx("I joined this couch"))}</button></span>`;
     for (const b of m.querySelectorAll("[data-seat]")) b.onclick = () => join(e.couchCode, b.dataset.seat); } };
@@ -632,25 +649,34 @@ function bindCouch(root, after) {
     await unpublishSeen(); ls.set("totc.sep", false); ls.set("totc.pseen", null); await leaveHousehold(); location.reload(); });
   on("hhDelete", async () => { const b = root.querySelector("#hhDelete");
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again: delete for both of you"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Delete couch"); } }, 5000); return; }
-    msg(tx("Deleting…")); try { await dissolveHousehold(); location.reload(); } catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); } });
+    msg(tx("Deleting…")); try { await dissolveHousehold(); location.reload(); } catch (e) { msg(fbMsg(e)); } });
   const sep = root.querySelector("#hhSep");
   if (sep) sep.onchange = async () => {
     const v = sep.checked; ls.set("totc.sep", v);
     const info = root.querySelector("#hhSepInfo"); if (info) info.textContent = sepInfo();
+    const more = root.querySelector("#hhSepMore"); if (more) more.hidden = !v;
     try { const db = await getDb(); await db.doc("meta/couch").merge({sep: v}); if (v) { await publishSeen(); runSync(); } else await unpublishSeen(); }
     catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); }
   };
   on("hhShare", async () => { const hh = ls.get("totc.hh"); const web = WEBAPP ? location.origin : CFG.webUrl;
     const text = [tx("Join me on Two on the Couch with code {code}", {code: fmtCode(hh.code)}),
-      CFG.githubRepo && !PLAY ? tx("Android: {url}", {url: `https://github.com/${CFG.githubRepo}/releases/latest`}) : "",
+      // Android: the Play Store (opens the Play Store app); only the GitHub APK build points to GitHub releases
+      tx("Android: {url}", {url: PLAY || WEBAPP || !CFG.githubRepo ? "https://play.google.com/store/apps/details?id=io.github.twoonthecouch" : `https://github.com/${CFG.githubRepo}/releases/latest`}),
       web ? tx("iPhone or computer: {url}", {url: web}) : ""].filter(Boolean).join("\n");
     try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toastApp(tx("Code copied")); } } catch (e) {} });
 }
+/* help & FAQ, built from web/help/<lang>.md (window.TOTC_HELP); the page title is left out in the settings */
+const helpHtml = () => { const H = window.TOTC_HELP || {}; return (H[I18N.lang] || H.en || "").replace(/^<h2[^>]*>.*?<\/h2>\s*/, ""); };
+async function openHelp(at) { FOLD_OPEN.add("help"); await renderAppSettings();
+  const h = document.querySelector('[data-fold="help"]'); if (!h) return; h.open = true;
+  const t = at && h.querySelectorAll(".helpdoc h3")[at === "errors" ? 2 : 0]; (t || h).scrollIntoView({behavior: "smooth", block: "start"}); }
 const FOLD_OPEN = new Set(); // which folded settings blocks are open, kept across re-renders
 const fold = (id, title, sub, body) => `<details class="appset fold" data-fold="${id}"${FOLD_OPEN.has(id) ? " open" : ""}><summary><span class="fsum"><h3>${esc(title)}</h3>${sub ? `<span class="small muted">${esc(sub)}</span>` : ""}</span></summary>${body}</details>`;
 async function renderAppSettings() {
   const host = $("#appSettings"); if (!host) return;
   const linkedNow = await E.linked();
+  const relink = linkedNow && !!ls.get("totc.relogin"); // the token is there, but Trakt refused it
+  if (relink) FOLD_OPEN.add("trakt");
   if (linkedNow && !ls.get("totc.slug")) mySlug().catch(() => {}); // name shows next time settings open
   const hh = ls.get("totc.hh");
   let notifOk = false; if (NATIVE) { try { notifOk = (await LocalNotifications.checkPermissions()).display === "granted"; } catch (e) {} }
@@ -659,16 +685,17 @@ async function renderAppSettings() {
   const names = $("#namesSet"); if (names) $("#settings").appendChild(names);
   const refAt = ls.get("totc.refAt");
   host.innerHTML = `
-    <div class="appset"><h3>Trakt</h3>
-      <p class="small muted">${esc(linkedNow ? (ls.get("totc.slug") ? tx("Linked as {name}. Check-offs and the watchlist go straight to Trakt.", { name: ls.get("totc.slug") }) : tx("Linked. Check-offs and the watchlist go straight to Trakt.")) : tx("Not linked yet. Needed for refreshing, checking off and the watchlist."))}</p>
+    ${fold("trakt", "Trakt", relink ? tx("Link expired") : linkedNow ? (ls.get("totc.slug") ? tx("Linked as {name}", { name: ls.get("totc.slug") }) : tx("Linked")) : tx("Not linked yet"), `
+      <p class="small muted">${esc(relink ? tx("Trakt no longer accepts this link. Link again: your check-offs are waiting and go to Trakt afterwards.") : linkedNow ? (ls.get("totc.slug") ? tx("Linked as {name}. Check-offs and the watchlist go straight to Trakt.", { name: ls.get("totc.slug") }) : tx("Linked. Check-offs and the watchlist go straight to Trakt.")) : tx("Not linked yet. Needed for refreshing, checking off and the watchlist."))}</p>
+      ${!linkedNow || relink ? `<p class="small"><button class="linkbtn" type="button" id="trHelp">${esc(tx("How does this work?"))}</button></p>` : ""}
       <div id="traktCode"></div>
-      <div class="row2">${linkedNow ? `<button class="btn" type="button" id="trUnlink">${esc(tx("Unlink"))}</button>` : `<button class="btn primary" type="button" id="trLink">${esc(tx("Link Trakt"))}</button>`}</div>
-    </div>
-    <div class="appset" id="couchSet"><h3>${esc(tx("Your couch"))}</h3>${couchHtml(hh)}<p class="small muted" id="hhMsg"></p></div>
+      <div class="row2">${relink ? `<button class="btn primary" type="button" id="trLink">${esc(tx("Link again"))}</button>` : linkedNow ? `<button class="btn" type="button" id="trUnlink">${esc(tx("Unlink"))}</button>` : `<button class="btn primary" type="button" id="trLink">${esc(tx("Link Trakt"))}</button>`}</div>
+    `)}
+    ${fold("couch", tx("Your couch"), hh ? tx("Code {code}", {code: fmtCode(hh.code)}) : tx("Not set up: scores stay on this phone"), `${couchHtml(hh)}<p class="small muted" id="hhMsg"></p>`)}
     <div id="slotNames"></div>
-    ${NATIVE ? `<div class="appset"><h3>${esc(tx("Notifications"))}</h3>
-      <p class="small muted">${esc(notifOk ? tx("On: at 17:30 on days when a show you follow gets a new episode. Works with the app closed.") : tx("Off. Turn on to get a notification for new episodes."))}</p>
-      <div class="row2">${notifOk ? `<button class="btn" type="button" id="ntTest">${esc(tx("Check now"))}</button>` : `<button class="btn primary" type="button" id="ntOn">${esc(tx("Turn on notifications"))}</button>`}</div></div>` : ""}
+    ${NATIVE ? fold("notif", tx("Notifications"), notifOk ? tx("On, at 17:30") : tx("Off"), `
+      <p class="small muted">${esc(notifOk ? tx("On: at 17:30 on days when a show you follow gets a new episode or a show on your watchlist premieres. Works with the app closed.") : tx("Off. Turn on to get a notification for new episodes and premieres."))}</p>
+      <div class="row2">${notifOk ? `<button class="btn" type="button" id="ntTest">${esc(tx("Check now"))}</button>` : `<button class="btn primary" type="button" id="ntOn">${esc(tx("Turn on notifications"))}</button>`}</div>`) : ""}
     ${fold("lang", tx("Language and region"), `${(I18N.langs.find(([k]) => k === I18N.lang) || [, ""])[1]} · ${I18N.regionName(I18N.country)}`, `
       <label>${esc(tx("Language"))}${sel("setLang", I18N.langs, I18N.lang)}</label>
       <label>${esc(tx("Country for streaming services"))}${sel("setCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
@@ -684,7 +711,7 @@ async function renderAppSettings() {
     `)}
     ${fold("recs", tx("Recommendations"), I18N.minYear() ? tx("Only shows from {y} on", {y: I18N.minYear()}) : tx("Show everything"), `
       <label>${esc(tx("Skip recommendations that started before"))}${sel("setYear", [[0, tx("Show everything")], [2000, "2000"], [2010, "2010"], [2015, "2015"], [2020, "2020"]], I18N.minYear())}</label>`)}
-    <div class="appset"><h3>${esc(tx("Data"))}</h3>
+    ${fold("data", tx("Data"), refAt ? tx("Refreshed {when}", {when: fmtWhen(refAt)}) : tx("Not refreshed yet"), `
       <p class="small muted">${esc(refAt ? tx("Last refreshed: {when}.", {when: fmtWhen(refAt)}) : tx("Not refreshed yet."))} ${esc(ls.get("totc.refMsg") || "")}</p>
       <div class="row2"><button class="btn" type="button" id="fullRef">${esc(tx("Refresh now"))}</button>${NATIVE && CFG.githubRepo && !PLAY ? `<button class="btn" type="button" id="updChk">${esc(tx("Check for updates"))}</button>` : ""}</div>
       <details class="adv" id="nfBox"${(ls.get("totc.D") || {}).w && (ls.get("totc.D").w.length > 0) ? "" : " open"}><summary>${esc(tx("Import your Netflix history"))}</summary>
@@ -698,9 +725,12 @@ async function renderAppSettings() {
         <textarea id="impTxt" rows="4" placeholder='{"a":{"1390":4},"b":{"1390":3}}'></textarea>
         <div class="row2"><button class="btn" type="button" id="impGo">${esc(tx("Import"))}</button></div></details>
       <label class="toggle"><input type="checkbox" id="setCount"${ls.get("totc.count") === false ? "" : " checked"}> ${esc(tx("Count me anonymously (one +1 per day, nothing else)"))}</label>
-      <p class="small muted" id="appVer"></p></div>
-    ${fold("about", tx("About"), "", `
+      <p class="small muted" id="appVer"></p>
+    `)}
+    ${fold("help", tx("Help & FAQ"), tx("Getting started, messages and questions"), `<div class="helpdoc">${helpHtml()}</div>`)}
+    ${fold("about", tx("About"), tx("Feedback, privacy and source code"), `
       <p class="small muted">${esc(tx("Two on the Couch is free and open source, with no ads. Show data from Trakt; streaming services, runtimes and artwork from TMDB. Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB."))}</p>
+      <img src="icons/tmdb.svg" alt="TMDB" width="108" height="14" style="display:block;margin:8px 0 12px">
       <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div>
       <p class="small muted">${esc(tx("Found a bug or have an idea? We read everything."))}</p>
       <div class="row2"><a class="btn" href="mailto:${CONTACT}?subject=${encodeURIComponent("Two on the Couch feedback")}">${esc(tx("Send feedback"))}</a></div>`)}`;
@@ -708,9 +738,8 @@ async function renderAppSettings() {
   { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")} & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`; }
   for (const d of $("#settings").querySelectorAll("details.appset.fold[data-fold]")) d.ontoggle = () => { if (d.open) FOLD_OPEN.add(d.dataset.fold); else FOLD_OPEN.delete(d.dataset.fold); };
   if (DEMO()) { // sample data: no Trakt, couch or imports; one way out instead
-    const tr = host.querySelector("#traktCode"); if (tr) tr.closest(".appset").remove();
-    const cs = host.querySelector("#couchSet"); if (cs) cs.remove();
-    host.querySelectorAll("#nfBox, #impTxt, #fullRef").forEach(el => (el.closest("details") || el).remove());
+    host.querySelectorAll('[data-fold="trakt"], [data-fold="couch"]').forEach(el => el.remove());
+    host.querySelectorAll("#nfBox, #impTxt, #fullRef").forEach(el => (el.closest("details.adv") || el).remove());
     const card = document.createElement("div"); card.className = "appset";
     card.innerHTML = `<h3>${esc(tx("Demo"))}</h3><p class="small muted">${esc(tx("You're trying the app with a made-up couple. Ready for your own shows? Start over and link Trakt."))}</p>
       <div class="row2"><button class="btn primary" type="button" id="demoExit">${esc(tx("Use my own shows"))}</button></div>`;
@@ -718,7 +747,10 @@ async function renderAppSettings() {
   }
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
   on("trLink", () => { const lb = host.querySelector("#trLink"); linkTrakt(host.querySelector("#traktCode"), () => { renderAppSettings(); if (!ls.get("totc.refAt")) runRefresh(false); }, lb); });
-  on("trUnlink", async () => { await E.unlink(); ls.set("totc.slug", null); renderAppSettings(); });
+  on("trHelp", () => openHelp(ls.get("totc.relogin") ? "errors" : "start"));
+  for (const l of host.querySelectorAll('.helpdoc a[href^="#"]')) l.onclick = ev => { ev.preventDefault();
+    const t = host.querySelector(".helpdoc " + CSS.escape(l.getAttribute("href")).replace(/^\\#/, "#")); if (t) t.scrollIntoView({behavior: "smooth", block: "start"}); };
+  on("trUnlink", async () => { await E.unlink(); ls.set("totc.slug", null); ls.set("totc.relogin", null); renderAppSettings(); });
   bindCouch(host, () => location.reload());
   on("ntOn", async () => { try { await LocalNotifications.requestPermissions(); ls.set("totc.notify", true); const D = await currentData(); await feedRunner(D); } catch (e) {} renderAppSettings(); });
   on("ntTest", async () => { toastApp(tx("Checking for new episodes…")); const l = await runNotify(true) || [];
@@ -750,7 +782,7 @@ async function renderAppSettings() {
 const DEMO = () => !!ls.get("totc.demo");
 const CONTACT = "twoonthecouch.app@gmail.com";
 /* "What's new": shown once after an update (not on a fresh install); only versions listed here get a note */
-const WHATS_NEW = {"1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
+const WHATS_NEW = {"1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
 async function appVersion() { try { return NATIVE ? (await App.getInfo()).version : null; } catch (e) { return null; } }
 async function whatsNew() {
   const v = await appVersion(); if (!v) return;
@@ -778,9 +810,14 @@ function shiftDemo(d) {
     if (v && typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v)) o[/^20\d\d-\d\d$/.test(k) ? month(k) : k] = walk(x); return o; }
     return v;
   };
-  return walk(d);
+  const out = walk(d);
+  // shifted to today, the snapshot time can land later today: check-offs before it would not count yet
+  if (out && out.D && out.D.epAtMs > Date.now()) out.D.epAtMs = Date.now() - 60000;
+  return out;
 }
 async function startDemo() {
+  // the demo replaces what is stored on this phone: never for someone who already linked Trakt or shares a couch
+  if (ls.get("totc.hh") || await E.linked()) { toastApp(tx("The demo is only for trying the app before you link Trakt.")); return; }
   const d = shiftDemo(await (await realFetch("demo/demo.json")).json());
   ls.set("totc.D", d.D); ls.set("totc.db", d.db); ls.set("totc.demo", true); ls.set("totc.welcomed", true); ls.set("totc.refAt", Date.now());
   try { localStorage.setItem("totc.nameA", d.names[0]); localStorage.setItem("totc.nameB", d.names[1]); } catch (e) {}
@@ -860,7 +897,7 @@ function welcome() {
     } else if (step === 5) {
       const card = (t, d) => `<div class="wtip"><strong>${esc(t)}</strong><span>${esc(d)}</span></div>`;
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("You're all set"))}</h2>
-        ${card(tx("Tonight"), tx("Your next episodes, and one pick for the two of you. Tap a show for a short recap of where you were."))}
+        ${card(tx("Tonight"), tx("Your next episodes, and one pick for the two of you. Tap ⋯ on a show for a short recap of where you were."))}
         ${card(tx("Us"), tx("Rate shows you've both seen. The more you rate, the better the picks."))}
         ${card(tx("For you"), tx("Suggestions with the score each of you would probably give."))}
         <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Let's watch"))}</button>${dots}</div>`;
@@ -928,8 +965,20 @@ async function boot() {
   if (!NATIVE) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(countMe, 6000); });
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(boot, 300)); else setTimeout(boot, 300);
-window.SAApp = {db: getDb, runRefresh, runSync, runNotify, checkUpdate, ls,
-  linked: () => E.linked(), demo: DEMO, inCouch: () => !!ls.get("totc.hh"), startDemo: () => startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))),
+/* Google's in-app review card, after a good moment (a match). In the closed test it becomes private
+   feedback in Play Console; after launch a normal review. The API never says whether someone rated,
+   so we ask at most 3 times ever, at least 60 days apart, and never in the first 2 days or in the demo. */
+if (!ls.get("totc.firstAt")) ls.set("totc.firstAt", Date.now());
+async function askReview() {
+  if (!NATIVE || !PLAY || DEMO()) return;
+  const now = Date.now(), r = ls.get("totc.rv") || {n: 0, at: 0};
+  if (now - (ls.get("totc.firstAt") || now) < 2 * 864e5) return;
+  if (r.n >= 3 || (r.n && now - r.at < 60 * 864e5)) return;
+  ls.set("totc.rv", {n: r.n + 1, at: now});
+  try { await InAppReview.requestReview(); } catch (e) {}
+}
+window.SAApp = {db: getDb, runRefresh, runSync, runNotify, checkUpdate, ls, askReview,
+  linked: () => E.linked(), markRelogin: () => markRelogin(), demo: DEMO, inCouch: () => !!ls.get("totc.hh"), startDemo: () => startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))),
   authHeaders: async () => { const t = await E.token(); return {"trakt-api-version": "2", "trakt-api-key": CFG.traktClientId || "", "Authorization": "Bearer " + t.access_token}; }};
 
 /* ---------- previously on: description of the last episode watched ---------- */

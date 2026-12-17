@@ -9,6 +9,7 @@
   "author": "Two on the Couch",
   "license": "MIT",
   "dependencies": {
+    "@capacitor-community/in-app-review": "^8.0.0",
     "@capacitor/android": "^8.5.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/background-runner": "^3.0.0",

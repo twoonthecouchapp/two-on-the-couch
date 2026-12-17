@@ -17,3 +17,4 @@ android/capacitor-cordova-android-plugins/
 dist/
 .dev.vars
 .wrangler/
+__pycache__/

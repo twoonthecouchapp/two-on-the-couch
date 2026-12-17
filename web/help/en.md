@@ -1,0 +1,139 @@
+# Help
+
+## Getting started
+
+Ready in five minutes. Want to look around first? On the first screen, choose **Try the demo first, no Trakt needed**. Done looking around? Tap **Use my own shows** at the top. In the demo, Trakt and the couch don't appear in Settings.
+
+1. **Install the app.** Android: from Google Play. iPhone or computer: open [the web version](https://two-on-the-couch.twoonthecouch-app.workers.dev). On an iPhone, tap Share → Add to Home Screen in Safari. The web version works the same, just without notifications.
+2. **Link Trakt.** Trakt is a free service that keeps track of what you watch; the app gets everything from it. Tap **Link Trakt**, on first start or later under the gear → Trakt. The app shows a code and copies it right away. Tap the link, sign in to Trakt or create an account (with Google it's one tap), paste the code and tap authorize. Then go back to the app: it says **Linked**.
+3. **Start your couch.** Tap **Start a couch**. You get a couch code of 8 characters, like ABCD-2345. That's a different code from Trakt's. Share it with **Share code**.
+4. **Have your partner join.** Your partner installs the app and links Trakt too; every phone needs this, even with one shared account. Then your partner enters the couch code under *Or join with your partner's code* and taps **Join**.
+5. **Pick your services and names.** Picks you can watch right away get an orange highlight; you still see picks from every service. Your names stay on your phone.
+6. **Rate a few shows.** On Tonight you'll see **Rate 10 shows for better picks**: tap Start and each give a score to shows you've seen. It takes about a minute. Tapped Not now? You'll find it later under Us → Quick rating.
+
+Mostly a Netflix viewer? After linking, import your Netflix history under Settings → Data.
+
+## Using the app
+
+The four tabs are at the bottom (at the top on a computer). On Tonight and For you, choose who's watching at the top: Together, or one of you.
+
+- **Tonight.** Keep watching, one pick for the two of you (Our pick), Pick together and Coming up. With the filter button (the icon to the right of Together and your names; on a computer it says Filters) you choose the episode length, what you're in the mood for and your services.
+- **Us.** Score shows you've seen, see per genre who likes what, and which of your shows are on which service.
+- **For you.** Picks with the score each of you would probably give.
+- **Discover.** Search a show, see what's trending on Trakt or open your watchlist.
+
+### Choosing
+
+**Scores.** You rate shows with a score from 0 to 4: Didn't like, Meh, Okay, Good or Loved it. Didn't see a show? Tap Didn't watch. A pick shows **Expected**: the score each of you would probably give, on the same scale. **Trakt ★** is the average of all Trakt users, out of 10. Tap Expected ⓘ for that explanation.
+
+**The ⋯ menu.** On a show in Keep watching you'll find *Previously on* (a recap without spoilers), the episodes and Pause. On Our pick you'll find Another pick and Not interested. Tapping the poster opens the show on Trakt.
+
+**Pick together.** Both of you swipe, each on your own phone (you need a couch for that) or taking turns on one phone: tap the name of whoever is picking at the top. You can also tap Yes! or No. When you both say yes, it's a match. Matches are right under Pick together; tap one to make it Our pick. A yes counts for 7 days. The cross removes a match for both of you.
+
+### Watching
+
+**Checking off.** In Keep watching, tap the button with the next episode, for example S02E07. Behind? Open the episodes via ⋯ and tap the last one you watched. Everything before it goes to Trakt too. Mistake? Tap **Undo** in the message at the bottom while it's on screen. Message gone? Then the episode is usually already in Trakt: tap the show's poster (it opens Trakt), remove the episode from your History there, then tap **Refresh now** under Settings → Data.
+
+**In Trakt.** Does a show say *In Trakt* instead of an episode? Then an episode was skipped. Tap it, check it off on Trakt, then tap **Refresh now** under Settings → Data.
+
+**Starting a new show.** Find it in Discover, tap **Watched** and choose the last episode you saw. It shows up in Keep watching within a few seconds. **Watchlist** saves it for later.
+
+**Pausing.** ⋯ → Pause takes a show out of Keep watching. To bring it back: tap **Paused**, then ⋯ on the show → Resume.
+
+**Notifications (Android).** Settings → Notifications → Turn on notifications. At 17:30 you get a notification when there's a new episode or a show on your watchlist starts, even with the app closed.
+
+## Error messages and what to do
+
+?? Link expired · Checking off is waiting: link Trakt again
+Trakt no longer accepts your link. Go to Settings → Trakt and tap **Link again**. What you checked off in the meantime still goes to Trakt afterwards.
+
+?? Linking failed: Code expired · Denied · Code already used · Invalid code
+The Trakt code is valid for 10 minutes and works once. Tap **Try again** and use the new code. Denied means you tapped deny instead of authorize on Trakt.
+
+?? Can't reach Trakt · Trakt error … · Refresh failed
+Check your internet. If that works, Trakt has a short outage: try again later under Settings → Data → **Refresh now**. Still going wrong? Send us the message via **Send feedback**.
+
+?? No connection with Trakt. Your check-offs are saved…
+No problem: the app tries again by itself as soon as you're back online.
+
+?? No connection
+Starting or joining a couch only works online. Check your Wi-Fi or mobile data and try again. Does *Setting up your couch…* stay on screen? Close the app, go online and try again.
+
+?? No couch found with that code · The code has 8 characters
+Check the code on your partner's phone, under Settings → Your couch. Codes never contain O, I, 0 or 1.
+
+?? This couch already has two phones
+Taking over a seat, for example on a new phone? Choose whether you started the couch or joined it. Whoever shared the code back then usually started the couch. Chose wrong? Tap **Leave couch** and join again.
+
+?? Already sent to Trakt
+The episode has already gone to Trakt. Tap **Open on Trakt** in the message (or the show's poster), remove the episode from your history there, then tap **Refresh now** under Settings → Data.
+
+?? Your couch was deleted
+Your partner deleted the couch. Everything of the couch is erased, including your scores. From now on, what you score is kept on this phone. Want to continue together? Start a new couch and share the code.
+
+?? Lost the connection to your shared space · Saving failed
+Check your internet, then close and reopen the app.
+
+?? That didn't work · Couldn't load right now
+Check your internet and try again in a moment. Still going wrong? Close the app and open it again.
+
+?? Link Trakt first
+Without Trakt you can't check off episodes or use the watchlist. Tap **Link Trakt**.
+
+## Frequently asked questions
+
+### Getting started
+
+?? Do I need an account with Two on the Couch?
+No. Your couch works with just a code: no email, no password.
+
+?? Can I use the app on my own?
+Yes, choose Just me for now. You can start a couch later under Settings → Your couch.
+
+?? I don't see any picks yet. Why?
+Link Trakt and score a few shows under Us. Then tap Refresh now under Settings → Data. Is your Trakt still empty, for example because you just created the account? Then find shows you've seen under Discover and tap **Watched**, or import your Netflix history under Settings → Data.
+
+?? What does it cost?
+Nothing. Two on the Couch is free, without ads and open source.
+
+### Trakt
+
+?? Do we both need a Trakt account?
+No. One shared account works, but link it on both phones. Do you each have your own account? Turn on **We each have our own Trakt account** under Settings → Your couch (available once you have a couch). From then on, check-offs go to both accounts.
+
+?? I gave Trakt permission, but the app says Not linked yet.
+The app probably closed while you were on Trakt. Tap **Link Trakt** again and use the new code.
+
+?? Use a different Trakt account?
+Go to Settings → Trakt, tap **Unlink** and then **Link Trakt**. Sign in to Trakt with the other account.
+
+?? Why isn't a show listed on our service?
+What's available differs per country. Check Country for streaming services under Settings → Language and region. Availability updates by itself.
+
+### Couch
+
+?? New phone, or reinstalled the app?
+Link Trakt and enter your couch code under Join. The code is on the other phone under Settings → Your couch. No couch? Then your scores are only on your old phone. Start a couch so they come along from now on.
+
+?? Lost your couch code?
+The code is on every phone on the couch, under Settings → Your couch. Keep it outside the app too: send it to yourself with **Share code**. No phone with the code left? Then you can't get back to that couch; start a new one.
+
+?? We used the app separately first. What happens to our scores?
+Whoever starts the couch brings their scores along. The scores of whoever joins don't come along. So let whoever has the most scores start the couch.
+
+?? How do I leave or delete our couch?
+At the bottom of Settings → Your couch; tap twice to confirm. **Leave couch** only takes your phone off the couch; afterwards this phone no longer shows the couch's scores. **Delete couch** erases everything of your couch for both of you: scores, check-offs, choices, hidden and paused shows, and the code. What's in Trakt stays there.
+
+### Problems
+
+?? Tapped Not interested by mistake?
+Tap **Undo** in the message right away. Message gone? Go to For you, choose the same viewer (Together or a name) and tap **Show … hidden** at the top, next to the number of shows. Note: that brings back all hidden shows for that viewer.
+
+?? I don't get notifications.
+Are they on under Settings → Notifications? Then also check Android settings → Apps → Two on the Couch → Notifications.
+
+## Need help?
+
+Stuck, or have an idea? Tap **Send feedback** under Settings → About, or email [twoonthecouch.app@gmail.com](mailto:twoonthecouch.app@gmail.com). We read everything.
+
+What the app does with your data is in the [privacy policy](https://github.com/twoonthecouchapp/two-on-the-couch/blob/main/PRIVACY.md). In short: you don't create an account with us and there are no ads. With a couch, your scores, check-offs and choices are stored on a Google server (Firebase), and only the phones on your couch can read them. Without a couch, your scores and choices stay on your phone.

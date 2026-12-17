@@ -44,6 +44,7 @@
         if (r.status === 429) { await sleep(((+(r.headers && (r.headers["retry-after"] || r.headers["Retry-After"]))) || 2) * 1000 + 500); continue; }
         if (r.status === 404) return {data: null, headers: r.headers || {}};
         if (r.status >= 500) { await sleep(1500); continue; }
+        if (r.status === 401 && headers.Authorization) { const e = new Error(tx("Please link Trakt again")); e.code = "relogin"; e.status = 401; throw e; }
         if (r.status >= 400) { const e = new Error(tx("Trakt error {code}", {code: r.status})); e.status = r.status; throw e; }
         return {data: r.data, headers: r.headers || {}};
       }
@@ -132,7 +133,7 @@
             body: {shows: sel.map(w => ({ids: {trakt: +w.sid}}))}});
           const bad = new Set(((data && data.not_found && data.not_found.shows) || []).map(s => s.ids && s.ids.trakt));
           for (const w of sel) bad.has(+w.sid) ? out.wfailed[w.id] = tx("show not found on Trakt") : out.wdone.push(w.id);
-        } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e; for (const w of sel) out.wfailed[w.id] = e.message; }
+        } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e; if (!e.status) { out.offline = true; continue; } for (const w of sel) out.wfailed[w.id] = e.message; }
       }
       if (ticks && ticks.length) {
         const shows = {};
@@ -145,7 +146,9 @@
           const {data} = await trakt("/sync/history", {method: "POST", auth: true, body});
           const bad = new Set(((data && data.not_found && data.not_found.shows) || []).map(s => s.ids && s.ids.trakt));
           for (const t of ticks) bad.has(+t.sid) ? out.failed[t.id] = tx("show not found on Trakt") : out.done.push(t.id);
-        } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e; for (const t of ticks) out.failed[t.id] = e.message; }
+        } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e;
+          if (!e.status) out.offline = true; // no connection or Trakt down: keep them waiting, the next sync tries again
+          else for (const t of ticks) out.failed[t.id] = e.message; }
       }
       return out;
     }
