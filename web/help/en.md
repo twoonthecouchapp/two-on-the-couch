@@ -17,7 +17,7 @@ Mostly a Netflix viewer? After linking, import your Netflix history under Settin
 
 The four tabs are at the bottom (at the top on a computer). On Tonight and For you, choose who's watching at the top: Together, or one of you.
 
-- **Tonight.** Keep watching, one pick for the two of you (Our pick), Pick together and Coming up. With the filter button (the icon to the right of Together and your names; on a computer it says Filters) you choose the episode length, what you're in the mood for and your services.
+- **Tonight.** Keep watching, one pick for the two of you or for one of you (Tonight's pick), Pick together and Coming up. With the filter button (the icon to the right of Together and your names; on a computer it says Filters) you choose the episode length, what you're in the mood for and your services.
 - **Us.** Score shows you've seen, see per genre who likes what, and which of your shows are on which service.
 - **For you.** Picks with the score each of you would probably give.
 - **Discover.** Search a show, see what's trending on Trakt or open your watchlist.
@@ -26,17 +26,17 @@ The four tabs are at the bottom (at the top on a computer). On Tonight and For y
 
 **Scores.** You rate shows with a score from 0 to 4: Didn't like, Meh, Okay, Good or Loved it. Didn't see a show? Tap Didn't watch. A pick shows **Expected**: the score each of you would probably give, on the same scale. **Trakt ★** is the average of all Trakt users, out of 10. Tap Expected ⓘ for that explanation.
 
-**The ⋯ menu.** On a show in Keep watching you'll find *Previously on* (a recap without spoilers), the episodes and Pause. On Our pick you'll find Another pick and Not interested. Tapping the poster opens the show on Trakt.
+**The ⋯ menu.** On a show in Keep watching you'll find *Previously on* (a recap without spoilers), the episodes and Pause. On Tonight's pick you'll find Another pick and Not interested. Tapping the poster opens the same menu. **Open on Trakt** is in there too.
 
-**Pick together.** Both of you swipe, each on your own phone (you need a couch for that) or taking turns on one phone: tap the name of whoever is picking at the top. You can also tap Yes! or No. When you both say yes, it's a match. Matches are right under Pick together; tap one to make it Our pick. A yes counts for 7 days. The cross removes a match for both of you.
+**Pick together.** Both of you swipe, each on your own phone (you need a couch for that) or taking turns on one phone: tap the name of whoever is picking at the top. You can also tap Yes! or No. When you both say yes, it's a match. Matches are right under Pick together; tap one to make it Tonight's pick. A yes counts for 7 days. The cross removes a match for both of you.
 
 ### Watching
 
-**Checking off.** In Keep watching, tap the button with the next episode, for example S02E07. Behind? Open the episodes via ⋯ and tap the last one you watched. Everything before it goes to Trakt too. Mistake? Tap **Undo** in the message at the bottom while it's on screen. Message gone? Then the episode is usually already in Trakt: tap the show's poster (it opens Trakt), remove the episode from your History there, then tap **Refresh now** under Settings → Data.
+**Checking off.** In Keep watching, tap the button with the next episode, for example S02E07. Behind? Open the episodes via ⋯ and tap the last one you watched. Everything before it goes to Trakt too. Mistake? Tap **Undo** in the message at the bottom while it's on screen. Message gone? Then the episode is usually already in Trakt: tap the show's poster and then **Open on Trakt**, remove the episode from your History there, then tap **Refresh now** under Settings → Data.
 
 **In Trakt.** Does a show say *In Trakt* instead of an episode? Then an episode was skipped. Tap it, check it off on Trakt, then tap **Refresh now** under Settings → Data.
 
-**Starting a new show.** Find it in Discover, tap **Watched** and choose the last episode you saw. It shows up in Keep watching within a few seconds. **Watchlist** saves it for later.
+**Starting a new show.** Find it in Discover, tap **Check off** and choose the last episode you saw. It shows up in Keep watching within a few seconds. **Watchlist** saves it for later.
 
 **Pausing.** ⋯ → Pause takes a show out of Keep watching. To bring it back: tap **Paused**, then ⋯ on the show → Resume.
 
@@ -57,7 +57,7 @@ Check your internet. If that works, Trakt has a short outage: try again later un
 No problem: the app tries again by itself as soon as you're back online.
 
 ?? No connection
-Starting or joining a couch only works online. Check your Wi-Fi or mobile data and try again. Does *Setting up your couch…* stay on screen? Close the app, go online and try again.
+Starting or joining a couch only works online. Check your Wi-Fi or mobile data and try again. On a poor connection it can take up to a minute before you see this message.
 
 ?? No couch found with that code · The code has 8 characters
 Check the code on your partner's phone, under Settings → Your couch. Codes never contain O, I, 0 or 1.
@@ -66,7 +66,7 @@ Check the code on your partner's phone, under Settings → Your couch. Codes nev
 Taking over a seat, for example on a new phone? Choose whether you started the couch or joined it. Whoever shared the code back then usually started the couch. Chose wrong? Tap **Leave couch** and join again.
 
 ?? Already sent to Trakt
-The episode has already gone to Trakt. Tap **Open on Trakt** in the message (or the show's poster), remove the episode from your history there, then tap **Refresh now** under Settings → Data.
+The episode has already gone to Trakt. Tap **Open on Trakt** in the message (or tap the show's poster and then **Open on Trakt**), remove the episode from your history there, then tap **Refresh now** under Settings → Data.
 
 ?? Your couch was deleted
 Your partner deleted the couch. Everything of the couch is erased, including your scores. From now on, what you score is kept on this phone. Want to continue together? Start a new couch and share the code.
@@ -91,7 +91,7 @@ No. Your couch works with just a code: no email, no password.
 Yes, choose Just me for now. You can start a couch later under Settings → Your couch.
 
 ?? I don't see any picks yet. Why?
-Link Trakt and score a few shows under Us. Then tap Refresh now under Settings → Data. Is your Trakt still empty, for example because you just created the account? Then find shows you've seen under Discover and tap **Watched**, or import your Netflix history under Settings → Data.
+Link Trakt and score a few shows under Us. Then tap Refresh now under Settings → Data. Is your Trakt still empty, for example because you just created the account? Then find shows you've seen under Discover and tap **Check off**, or import your Netflix history under Settings → Data.
 
 ?? What does it cost?
 Nothing. Two on the Couch is free, without ads and open source.

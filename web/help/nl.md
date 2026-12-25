@@ -17,7 +17,7 @@ Kijk je vooral Netflix? Importeer na het koppelen je Netflix-geschiedenis via In
 
 De vier tabbladen staan onderaan (op een computer bovenaan). Op Vanavond en Aanbevolen kies je bovenaan wie er kijkt: Samen, of een van jullie.
 
-- **Vanavond.** Verder kijken, één tip voor jullie samen (Onze keuze), Samen kiezen en Binnenkort. Met de filterknop (het icoon rechts naast Samen en jullie namen; op een computer staat er Filters) kies je de lengte van een aflevering, waar jullie zin in hebben en jullie diensten.
+- **Vanavond.** Verder kijken, één tip voor jullie samen of voor één van jullie (Keuze voor vanavond), Samen kiezen en Binnenkort. Met de filterknop (het icoon rechts naast Samen en jullie namen; op een computer staat er Filters) kies je de lengte van een aflevering, waar jullie zin in hebben en jullie diensten.
 - **Wij.** Scoor series die jullie zagen, zie per genre wie wat waardeert en welke van jullie series op welke dienst staan.
 - **Aanbevolen.** Tips met de score die jullie er elk waarschijnlijk aan geven.
 - **Ontdek.** Zoek een serie, kijk wat populair is op Trakt of open jullie watchlist.
@@ -26,17 +26,17 @@ De vier tabbladen staan onderaan (op een computer bovenaan). Op Vanavond en Aanb
 
 **Scores.** Je beoordeelt series met een score van 0 tot 4: Niet leuk, Matig, Oké, Leuk of Geweldig. Zag je een serie niet? Tik op Niet gezien. Bij een tip staat **Verwacht**: de score die jullie elk waarschijnlijk geven, op dezelfde schaal. **Trakt ★** is het gemiddelde van alle Trakt-gebruikers, op 10. Tik op Verwacht ⓘ voor die uitleg.
 
-**Het ⋯-menu.** Bij een serie in Verder kijken vind je *Waar waren we?* (een samenvatting zonder spoilers), de afleveringen en Pauzeren. Bij Onze keuze vind je Andere keuze en Niet interessant. Tik je op de poster, dan open je de serie op Trakt.
+**Het ⋯-menu.** Bij een serie in Verder kijken vind je *Waar waren we?* (een samenvatting zonder spoilers), de afleveringen en Pauzeren. Bij Keuze voor vanavond vind je Andere keuze en Niet interessant. Tik je op de poster, dan opent hetzelfde menu. Daar staat ook **Openen op Trakt**.
 
-**Samen kiezen.** Swipe allebei, ieder op je eigen telefoon (dan heb je een bank nodig) of om de beurt op één telefoon: tik dan bovenaan op de naam van wie er kiest. Je kunt ook op Ja! of Nee tikken. Zeggen jullie allebei ja, dan is het een match. Matches staan direct onder Samen kiezen; tik erop om er Onze keuze van te maken. Een ja telt 7 dagen. Met het kruisje haal je een match weg voor jullie allebei.
+**Samen kiezen.** Swipe allebei, ieder op je eigen telefoon (dan heb je een bank nodig) of om de beurt op één telefoon: tik dan bovenaan op de naam van wie er kiest. Je kunt ook op Ja! of Nee tikken. Zeggen jullie allebei ja, dan is het een match. Matches staan direct onder Samen kiezen; tik erop om er de keuze voor vanavond van te maken. Een ja telt 7 dagen. Met het kruisje haal je een match weg voor jullie allebei.
 
 ### Kijken
 
-**Afvinken.** Tik in Verder kijken op de knop met de volgende aflevering, bijvoorbeeld S02E07. Achterstand? Open via ⋯ de afleveringen en tik op de laatste die jullie zagen. Alles daarvoor gaat mee naar Trakt. Vergissing? Tik op **Ongedaan maken** in de melding onderin, zolang die in beeld is. Melding al weg? Dan staat de aflevering meestal al in Trakt: tik op de poster van de serie (die opent Trakt), haal de aflevering daar uit je kijkgeschiedenis (History) en tik daarna in Instellingen → Gegevens op **Nu verversen**.
+**Afvinken.** Tik in Verder kijken op de knop met de volgende aflevering, bijvoorbeeld S02E07. Achterstand? Open via ⋯ de afleveringen en tik op de laatste die jullie zagen. Alles daarvoor gaat mee naar Trakt. Vergissing? Tik op **Ongedaan maken** in de melding onderin, zolang die in beeld is. Melding al weg? Dan staat de aflevering meestal al in Trakt: tik op de poster van de serie en dan op **Openen op Trakt**, haal de aflevering daar uit je kijkgeschiedenis (History) en tik daarna in Instellingen → Gegevens op **Nu verversen**.
 
 **In Trakt.** Staat er bij een serie *In Trakt* in plaats van een aflevering? Dan is er een aflevering overgeslagen. Tik erop, vink hem op Trakt af en tik daarna in Instellingen → Gegevens op **Nu verversen**.
 
-**Een nieuwe serie beginnen.** Zoek hem bij Ontdek, tik op **Gezien** en kies de laatste aflevering die jullie zagen. Hij verschijnt binnen enkele seconden in Verder kijken. Met **Watchlist** bewaar je hem voor later.
+**Een nieuwe serie beginnen.** Zoek hem bij Ontdek, tik op **Afvinken** en kies de laatste aflevering die jullie zagen. Hij verschijnt binnen enkele seconden in Verder kijken. Met **Watchlist** bewaar je hem voor later.
 
 **Pauzeren.** Met ⋯ → Pauzeren haal je een serie uit Verder kijken. Terughalen: tik op **Gepauzeerd**, dan ⋯ bij de serie → Hervatten.
 
@@ -57,7 +57,7 @@ Controleer je internet. Werkt dat, dan heeft Trakt even een storing: probeer het
 Geen probleem: de app probeert het vanzelf opnieuw zodra je weer internet hebt.
 
 ?? Geen verbinding
-Bank aanmaken of meedoen lukt alleen met internet. Controleer wifi of mobiele data en probeer het opnieuw. Blijft *Jullie bank klaarzetten…* staan? Sluit de app, zet internet aan en probeer het nog eens.
+Bank aanmaken of meedoen lukt alleen met internet. Controleer wifi of mobiele data en probeer het opnieuw. Bij een slechte verbinding kan het tot een minuut duren voor je deze melding ziet.
 
 ?? Geen bank gevonden met die code · De code heeft 8 tekens
 Controleer de code op de telefoon van je partner, in Instellingen → Jullie bank. Er zitten geen O, I, 0 of 1 in de code.
@@ -66,7 +66,7 @@ Controleer de code op de telefoon van je partner, in Instellingen → Jullie ban
 Neem je een plek over, bijvoorbeeld op een nieuwe telefoon? Kies dan of jij de bank aanmaakte of meedeed. Wie de code destijds deelde, heeft de bank meestal aangemaakt. Verkeerd gekozen? Tik op **Bank verlaten** en doe opnieuw mee.
 
 ?? Staat al in Trakt
-De aflevering is al naar Trakt gestuurd. Tik op **Openen op Trakt** in de melding (of op de poster van de serie), haal de aflevering daar uit je kijkgeschiedenis en tik daarna in Instellingen → Gegevens op **Nu verversen**.
+De aflevering is al naar Trakt gestuurd. Tik op **Openen op Trakt** in de melding (of tik op de poster van de serie en dan op **Openen op Trakt**), haal de aflevering daar uit je kijkgeschiedenis en tik daarna in Instellingen → Gegevens op **Nu verversen**.
 
 ?? Jullie bank is opgeheven
 Je partner heeft de bank opgeheven. Alles van de bank is gewist, ook jullie scores. Wat je vanaf nu scoort, bewaart de app op deze telefoon. Samen verder? Maak een nieuwe bank aan en deel de code.
@@ -91,7 +91,7 @@ Nee. Jullie bank werkt met alleen een code: geen e-mail, geen wachtwoord.
 Ja, kies Voorlopig alleen ik. Een bank aanmaken kan later in Instellingen → Jullie bank.
 
 ?? Ik zie nog geen tips. Hoe komt dat?
-Koppel Trakt en scoor een paar series bij Wij. Tik daarna in Instellingen → Gegevens op Nu verversen. Is je Trakt nog leeg, bijvoorbeeld omdat je het account net maakte? Zoek dan bij Ontdek series die je zag en tik op **Gezien**, of importeer je Netflix-geschiedenis via Instellingen → Gegevens.
+Koppel Trakt en scoor een paar series bij Wij. Tik daarna in Instellingen → Gegevens op Nu verversen. Is je Trakt nog leeg, bijvoorbeeld omdat je het account net maakte? Zoek dan bij Ontdek series die je zag en tik op **Afvinken**, of importeer je Netflix-geschiedenis via Instellingen → Gegevens.
 
 ?? Wat kost het?
 Niets. Two on the Couch is gratis, zonder reclame en open source.

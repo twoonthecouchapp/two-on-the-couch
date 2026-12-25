@@ -8,6 +8,7 @@ public class AppActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SaIconPlugin.class);
+        registerPlugin(SaHapticPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

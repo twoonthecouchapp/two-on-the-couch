@@ -7,6 +7,10 @@ service cloud.firestore {
     function member(hid) { return signedIn() && exists(/databases/$(database)/documents/households/$(hid)/joins/$(request.auth.uid)); }
     function small() { return request.resource.data.keys().size() <= 16; }
 
+    // a score is a whole number from -1 (didn't watch) to 4
+    function score() { return request.resource.data.s is int && request.resource.data.s >= -1 && request.resource.data.s <= 4
+                           && request.resource.data.id is int && request.resource.data.p in ['a', 'b']; }
+
     // invite codes: look up one code at a time, never list them
     match /codes/{code} {
       allow get: if signedIn();
@@ -39,7 +43,7 @@ service cloud.firestore {
       match /{coll}/{doc} {
         allow read: if member(hid) && coll != 'joins';
         allow write: if member(hid) && coll in ['ratings', 'ticks', 'watch', 'skips', 'paused', 'swipe', 'meta']
-                     && (request.resource == null || small());
+                     && (request.resource == null || (small() && (coll != 'ratings' || score())));
       }
     }
 

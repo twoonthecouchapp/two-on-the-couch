@@ -3,7 +3,7 @@
    Mood: a dark room in the warm light of the TV (amber), the two viewers in turquoise and pink. */
 :root{
   --bg:#0E1016; --surface:#171A23; --raise:#1F2330; --line:#2A2F3E;
-  --fg:#EEF0F6; --muted:#A2A8BA; --faint:#6E7488;
+  --fg:#EEF0F6; --muted:#A2A8BA; --faint:#8A90A4;
   --glow:#F5A65B; --glow-soft:#3A2B1E; --on-glow:#1B1206;
   --a:#4CC3C9; --a-soft:#15363A; --b:#F27BA6; --b-soft:#43202F;
   --good:#6FD08F; --warn:#E9A954;
@@ -14,14 +14,14 @@
 }
 @media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
   --bg:#F2F3F7; --surface:#FFFFFF; --raise:#F7F8FB; --line:#DFE2EA;
-  --fg:#151821; --muted:#5A6074; --faint:#8A90A3;
-  --glow:#C0651A; --glow-soft:#FBE8D6; --on-glow:#FFFFFF;
+  --fg:#151821; --muted:#5A6074; --faint:#636A7D;
+  --glow:#A35211; --glow-soft:#FBE8D6; --on-glow:#FFFFFF;
   --a:#0E7C86; --a-soft:#D3EEF0; --b:#B8396A; --b-soft:#F6DCE6;
   --good:#2F7D4F; --warn:#A6620F; --shadow:0 8px 24px rgb(20 24 40 / .10); color-scheme:light}}
 :root[data-theme="light"]{
   --bg:#F2F3F7; --surface:#FFFFFF; --raise:#F7F8FB; --line:#DFE2EA;
-  --fg:#151821; --muted:#5A6074; --faint:#8A90A3;
-  --glow:#C0651A; --glow-soft:#FBE8D6; --on-glow:#FFFFFF;
+  --fg:#151821; --muted:#5A6074; --faint:#636A7D;
+  --glow:#A35211; --glow-soft:#FBE8D6; --on-glow:#FFFFFF;
   --a:#0E7C86; --a-soft:#D3EEF0; --b:#B8396A; --b-soft:#F6DCE6;
   --good:#2F7D4F; --warn:#A6620F; --shadow:0 8px 24px rgb(20 24 40 / .10); color-scheme:light}
 *{box-sizing:border-box}
@@ -168,6 +168,11 @@ section[role="tabpanel"]{display:grid;gap:18px;padding-top:4px}
 .rcard .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:0.8125rem}
 .link{color:var(--glow);font-weight:700;text-decoration:none;font-size:0.8438rem;display:inline-flex;align-items:center;gap:4px}
 .link:hover{text-decoration:underline}
+/* the choices on a card look like buttons (tester, 24-12-2026) */
+.rcard .actions{gap:8px}
+.rcard .actions .link{border:1px solid var(--faint);border-radius:999px;padding:7px 12px;min-height:36px}
+.rcard .actions .link:hover{text-decoration:none}
+.rcard .actions .link.wlb.on{border-color:var(--glow)}
 .linkbtn{background:none;border:0;padding:0;color:var(--muted);font-size:0.8125rem;text-decoration:underline;text-underline-offset:2px}
 .more{justify-self:center}
 .badge2{font-size:0.6875rem;font-weight:800;padding:2px 7px;border-radius:6px;background:var(--glow-soft);color:var(--glow)}
@@ -200,8 +205,8 @@ section[role="tabpanel"]{display:grid;gap:18px;padding-top:4px}
 .pick button{border:1px solid var(--line);background:var(--raise);border-radius:10px;padding:7px 0;font-weight:800;font-family:var(--display);font-size:1rem;line-height:1.05}
 .pick button small{display:block;font-family:var(--body);font-weight:500;font-size:0.625rem;color:var(--faint)}
 .pick button.ns{font-size:0.75rem;font-family:var(--body);font-weight:700;color:var(--faint)}
-.rater.a .pick button[aria-pressed="true"]{background:var(--a);border-color:var(--a);color:#06181A}
-.rater.b .pick button[aria-pressed="true"]{background:var(--b);border-color:var(--b);color:#1E0710}
+.rater.a .pick button[aria-pressed="true"],#finPicks .pick.a button[aria-pressed="true"]{background:var(--a);border-color:var(--a);color:#06181A}
+.rater.b .pick button[aria-pressed="true"],#finPicks .pick.b button[aria-pressed="true"]{background:var(--b);border-color:var(--b);color:#1E0710}
 .pick button[aria-pressed="true"] small{color:inherit;opacity:.8}
 .rater .pick button.ns[aria-pressed="true"]{background:var(--line);border-color:var(--faint);color:var(--fg)}
 @media (max-width:520px){.rater{grid-template-columns:1fr}}
@@ -218,7 +223,7 @@ body.ro .ghost-skip,body.ro #qcta{display:none}
 .kpi span{font-size:0.7812rem;color:var(--muted)}
 .pair{font-family:var(--display);font-weight:800;white-space:nowrap}
 .pair .pa{color:var(--a)} .pair .pb{color:var(--b)}
-.mini{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.mini{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:0;padding:0;list-style:none}
 .mini li{display:flex;justify-content:space-between;gap:10px;font-size:0.875rem;border-bottom:1px dashed var(--line);padding-bottom:6px}
 .mini li span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .empty{color:var(--muted);font-size:0.875rem}
@@ -269,7 +274,7 @@ footer{margin-top:28px;font-size:0.7812rem;color:var(--faint)}
 }
 section[role="tabpanel"]>*{min-width:0}
 .pcard .badge.dim{background:var(--raise);color:var(--fg);box-shadow:0 0 0 1px var(--line)}
-.pcard a.pwrap{display:block;position:relative;text-decoration:none}
+.pcard button.pwrap{display:block;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;position:relative;text-decoration:none}
 .tick{display:inline-flex;gap:6px;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--raise);border-radius:999px;padding:6px 10px;font-size:0.7812rem;font-weight:800;text-decoration:none;color:var(--fg);font-variant-numeric:tabular-nums}
 .tick svg{width:14px;height:14px;color:var(--good)}
 .tick:hover{border-color:var(--good)}
@@ -298,7 +303,7 @@ button.link{background:none;border:0;padding:0;font-family:inherit;cursor:pointe
 .findbar .search{flex:1;min-width:0}
 .fstate{display:inline-flex;font-size:0.75rem;font-weight:700;padding:3px 8px;border-radius:7px;background:var(--raise);color:var(--muted);border:1px solid var(--line)}
 .fstate.seen{color:var(--fg)}
-.rcard.find .noposter{width:76px;height:114px;border-radius:10px;background:var(--raise);flex:none}
+.rcard.find .noposter{display:block;width:76px;height:114px;border-radius:10px;background:var(--raise);flex:none}
 
 /* laden: twee kijkers die om elkaar heen draaien */
 .orbit{width:34px;height:34px;flex:none}
@@ -335,7 +340,7 @@ button.link{background:none;border:0;padding:0;font-family:inherit;cursor:pointe
 
 /* binnenkort */
 .soonlist{display:grid;gap:8px}
-.srow{display:flex;gap:12px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);text-decoration:none}
+.srow{width:100%;font:inherit;text-align:left;cursor:pointer;display:flex;gap:12px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);text-decoration:none}
 .srow.prem{border-color:var(--glow)}
 .srow .sdate{min-width:50px;text-align:center;font-size:0.75rem;color:var(--muted);line-height:1.25;flex:none}
 .srow .sdate b{display:block;font-size:1rem;color:var(--fg);font-weight:800}
@@ -438,8 +443,8 @@ details.fold>*:not(summary){margin-top:0}
 details.fold[open]>*+*:not(summary){margin-top:12px}
 #rate details.fold{margin-bottom:10px}
 /* cards: poster as link, ⋯ button, action menu */
-a.plink{display:block;flex:none;border-radius:10px;line-height:0}
-a.plink:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+button.plink{display:block;flex:none;align-self:flex-start;padding:0;border:0;background:none;border-radius:10px;line-height:0;cursor:pointer}
+button.plink:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
 .morebtn{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:32px;padding:4px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
 .btn.iconly{min-width:44px;padding-left:12px;padding-right:12px}
 .rtop{display:flex;gap:8px;align-items:center}
@@ -456,6 +461,8 @@ a.plink:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
 .appset input,.appset textarea{font:inherit;font-size:.875rem;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box}
 .appset textarea{font-family:ui-monospace,monospace;font-size:.75rem}
 .appset .row2{display:flex;gap:8px;flex-wrap:wrap}
+/* the code field and its button don't touch (test on the phone, 24-12-2026) */
+#settings label+.row2,#settings .row2+label,.wcard label+.row2,.wcard .row2+label,#settings .row2+p,#settings p+.row2,.wcard .row2+p,.wcard p+.row2{margin-top:8px}
 .appset.fold>summary{margin:0;color:var(--fg)}
 .appset.fold[open]>summary{margin-bottom:0}
 .appset.fold[open]>*+*:not(summary){margin-top:0}
@@ -478,6 +485,7 @@ body.app{padding-top:env(safe-area-inset-top,0px)}
 .icpick img{width:min(48px,86%)}
 /* nothing watched yet */
 body.nodata #tonight>:not(#emptyState){display:none}
+body.nodata #rWho{display:none} /* nothing to switch between yet; tapping did nothing (tester feedback 23-12) */
 .emptystate{display:grid;gap:10px;text-align:left;padding:22px 18px}
 .emptystate h2{font-size:1.25rem}
 #foot .attrib{display:block;margin-top:6px}
@@ -569,3 +577,23 @@ body.insettings nav.tabs button[aria-selected="true"]{background:none;border-col
 .helpdoc .faq summary{cursor:pointer;font-weight:600}
 .helpdoc a{color:var(--glow)}
 .helpdoc .toc,.toc{font-size:.875rem;margin:.2em 0 1em;line-height:1.8}
+
+/* first-start list and the short tour */
+.wlist{margin:0;padding-left:1.2rem;line-height:1.8}
+.tour{position:fixed;inset:0;z-index:65}
+.tour.nospot{background:rgb(8 10 16 / .68)}
+.tour.nospot .tspot{display:none}
+.tspot{position:absolute;border:3px solid var(--glow);border-radius:18px;box-shadow:0 0 0 200vmax rgb(8 10 16 / .68);pointer-events:none}
+.tcard{position:absolute;left:12px;right:12px;margin:0 auto;max-width:420px;max-height:calc(100vh - 16px);overflow-y:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:18px;border-radius:20px;background:var(--surface);color:var(--fg);box-shadow:var(--shadow);font-size:1.0625rem}
+.tcard h2{font-size:1.375rem;outline:none}
+.trow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:6px}
+.trow .btn{min-height:48px;justify-content:center;font-size:1rem}
+.trow .btn.primary{margin-left:auto;min-width:8rem}
+/* dialogs get the focus themselves when they open: no ring around the whole screen */
+[tabindex="-1"]:focus{outline:none}
+/* narrow phone or large text: let the button of a message bar drop below the text */
+.updbar{flex-wrap:wrap}
+.updbar>div{flex:1 1 11rem;min-width:0}
+.updbar>.btn{max-width:100%;white-space:normal}
+.helpdoc a,#rate .panel{overflow-wrap:anywhere}
+@media (max-width:350px){:root[data-zoom] .kpis,:root[data-zoom] .cards2{grid-template-columns:minmax(0,1fr)}}

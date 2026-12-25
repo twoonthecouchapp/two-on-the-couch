@@ -14,6 +14,9 @@ import {InAppReview} from "@capacitor-community/in-app-review";
 
 const BackgroundRunner = registerPlugin("BackgroundRunner");
 const SaIcon = registerPlugin("SaIcon");
+const SaHaptic = registerPlugin("SaHaptic");
+// a short buzz: checking off, a match and giving a score (only in the Android app)
+window.SABuzz = strong => { if (NATIVE) SaHaptic.buzz({strong: !!strong}).catch(() => {}); };
 const ICONS = [["standaard", "Classic"], ["licht", "Light"], ["zwart", "Black"], ["goud", "Gold"], ["oranje", "Orange"]];
 const DOTS = [["", "Pink & blue"], ["_bb", "Blue & blue"], ["_pp", "Pink & pink"]];   // the two of you, for the styles with coloured dots
 const DOT_STYLES = ["standaard", "licht", "zwart"];
@@ -24,7 +27,12 @@ const RUNNER = "io.github.twoonthecouch.check";
 /* ---------- engine storage (localStorage) ---------- */
 const ls = {
   get(k) { try { const v = localStorage.getItem(k); return v == null ? null : JSON.parse(v); } catch (e) { return null; } },
-  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn("storage full?", e); } },
+  // true when it is really stored. Full? Then drop the cached history (every refresh fetches it again) and try once more
+  set(k, v) {
+    const put = () => { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; };
+    try { return put(); } catch (e) {}
+    try { if (k !== "totc.hist") localStorage.removeItem("totc.hist"); return put(); } catch (e) { console.warn("storage full?", e); return false; }
+  },
 };
 
 /* ---------- http: native (no CORS) in the app, fetch in a browser ---------- */
@@ -62,7 +70,7 @@ window.fetch = async (input, init) => {
 function localDb() {
   const KEY = "totc.db"; let all = ls.get(KEY) || {};
   const subs = new Set();
-  const save = () => { ls.set(KEY, all); for (const s of subs) s(); };
+  const save = () => { const ok = ls.set(KEY, all); for (const s of subs) s(); if (!ok) throw new Error("storage full"); }; // the caller then says that saving failed
   const docsOf = c => Object.keys(all).filter(p => p.startsWith(c + "/") && p.split("/").length === c.split("/").length + 1)
     .map(p => ({id: p.split("/").pop(), data: () => all[p]}));
   const ref = path => ({path, id: path.split("/").pop(),
@@ -129,16 +137,43 @@ async function signedIn() { initFirebase(); let u = await waitAuth(); if (!u) u 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 function newCode() { const a = new Uint32Array(8); crypto.getRandomValues(a); return [...a].map(x => CODE_CHARS[x % CODE_CHARS.length]).join(""); }
 const fmtCode = c => c ? c.slice(0, 4) + "-" + c.slice(4) : "";
+/* the server may never answer (no connection): don't wait forever */
+const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error("timeout")), ms || 20000); })]).finally(() => clearTimeout(t)); };
+/* Whose scores are "a" and "b" on this phone? totc.own = the letter of this phone's owner: a, or the seat in the last couch.
+   When a couch gives the owner the other letter, what is on this phone changes letter too, and so do the names. */
+const swapP = p => p === "a" ? "b" : p === "b" ? "a" : p;
+function swapLetters(all) {
+  const out = {};
+  for (const [k, d] of Object.entries(all)) {
+    const m = /^(ratings|skips|swipe)\/([ab])_(.+)$/.exec(k);
+    if (m) out[`${m[1]}/${swapP(m[2])}_${m[3]}`] = {...d, p: swapP(m[2])};
+    else if (d && /^(ticks|watch)\//.test(k)) { const x = {...d}; for (const f of ["by", "ph"]) if (x[f]) x[f] = swapP(x[f]); out[k] = x; }
+    else out[k] = d;
+  }
+  return out;
+}
+{ const hh = ls.get("totc.hh"); // in a couch since before 1.3.4: what was saved here before joining as b still has the letter a
+  if (hh && hh.seat && !ls.get("totc.own")) { if (hh.seat === "b" && ls.get("totc.db")) ls.set("totc.db", swapLetters(ls.get("totc.db"))); ls.set("totc.own", hh.seat); } }
+const localFor = seat => { const all = ls.get("totc.db") || {}; return (ls.get("totc.own") || "a") === seat ? all : swapLetters(all); };
+/* everything is on the server: from now on this phone uses the couch */
+function enterCouch(hh, all) {
+  if ((ls.get("totc.own") || "a") !== hh.seat) try { const a = localStorage.getItem("totc.nameA"), b = localStorage.getItem("totc.nameB");
+    for (const [k, v] of [["totc.nameA", b], ["totc.nameB", a]]) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {}
+  const keep = {...all}; for (const k of Object.keys(keep)) if (/^(ticks|watch)\//.test(k)) delete keep[k]; // now in the couch: a copy here would be sent again after leaving
+  ls.set("totc.db", keep); ls.set("totc.own", hh.seat); ls.set("totc.moved", {hid: hh.hid, at: Date.now()});
+  ls.set("totc.hh", hh); setSeat(hh.seat);
+  DB = null; // read and write the shared couch, not this phone's local storage
+}
 /* create a household; this phone becomes seat a */
 async function createHousehold() {
-  const u = await signedIn(); const code = newCode();
-  const hid = fdoc(fcol(fb.fs, "households")).id;
-  await setDoc(fdoc(fb.fs, "households/" + hid), {code, created: Date.now()});
-  await setDoc(fdoc(fb.fs, `households/${hid}/joins/${u.uid}`), {code, seat: "a", at: Date.now()});
-  await setDoc(fdoc(fb.fs, "codes/" + code), {hid});
-  await migrateLocal(hid);
-  ls.set("totc.hh", {hid, code, seat: "a"}); setSeat("a");
-  DB = null; // from now on read and write the shared couch, not this phone's local storage
+  const u = await within(signedIn()); const code = newCode();
+  await within(getDoc(fdoc(fb.fs, "codes/" + code))); // can the server be reached?
+  const hid = fdoc(fcol(fb.fs, "households")).id, all = localFor("a");
+  await within(setDoc(fdoc(fb.fs, "households/" + hid), {code, created: Date.now()}));
+  await within(setDoc(fdoc(fb.fs, `households/${hid}/joins/${u.uid}`), {code, seat: "a", at: Date.now()}));
+  await copyToCouch(hid, Object.entries(all));
+  await within(setDoc(fdoc(fb.fs, "codes/" + code), {hid})); // last: nobody can join a half-filled couch
+  enterCouch({hid, code, seat: "a"}, all);
   return code;
 }
 /* join with the partner's code; this phone takes the free seat (usually b).
@@ -146,43 +181,61 @@ async function createHousehold() {
 async function joinHousehold(raw, want) {
   const code = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (code.length !== 8) throw new Error(tx("The code has 8 characters, like ABCD-2345."));
-  const u = await signedIn();
-  const c = await getDoc(fdoc(fb.fs, "codes/" + code));
+  const u = await within(signedIn());
+  const c = await within(getDoc(fdoc(fb.fs, "codes/" + code)));
   if (!c.exists()) throw new Error(tx("No couch found with that code. Check it and try again."));
   const hid = c.data().hid;
   const join = fdoc(fb.fs, `households/${hid}/joins/${u.uid}`);
   const first = want || "b";
-  await setDoc(join, {code, seat: first, at: Date.now()});
+  const sit = seat => within(setDoc(join, {code, seat, at: Date.now()}));
+  await sit(first).catch(async e => { if (!e || e.code !== "permission-denied") throw e; await within(deleteDoc(join)); await sit(first); }); // still a member after an earlier try that broke off
   let seat = first;
   if (!want) { // now a member: see which seats the other phones have
-    const others = (await getDocs(fcol(fb.fs, `households/${hid}/joins`))).docs.filter(d => d.id !== u.uid).map(d => d.data().seat);
+    const others = (await within(getDocs(fcol(fb.fs, `households/${hid}/joins`)))).docs.filter(d => d.id !== u.uid).map(d => d.data().seat);
     const free = ["b", "a"].filter(x => !others.includes(x));
-    if (!free.length) { await deleteDoc(join).catch(() => {}); const e = new Error(tx("This couch already has two phones. Are you taking over a seat, for example after reinstalling?")); e.code = "full"; e.couchCode = code; throw e; }
+    if (!free.length) { await within(deleteDoc(join)).catch(() => {}); const e = new Error(tx("This couch already has two phones. Are you taking over a seat, for example after reinstalling?")); e.code = "full"; e.couchCode = code; throw e; }
     seat = free[0];
-    if (seat !== first) { await deleteDoc(join); await setDoc(join, {code, seat, at: Date.now()}); }
+    if (seat !== first) { await within(deleteDoc(join)); await sit(seat); }
   }
-  ls.set("totc.hh", {hid, code, seat}); setSeat(seat);
-  DB = null; // from now on read and write the shared couch
+  const all = localFor(seat); await copyToCouch(hid, await joinRows(hid, seat, all));
+  enterCouch({hid, code, seat}, all);
 }
+/* what comes along when joining: your own scores, hidden shows and swipes (the newest wins), and check-offs. What you filled in here for your partner
+   stays behind: they have their own. After leaving and coming back to the same couch, only what is new since then. */
+async function joinRows(hid, seat, all) {
+  const moved = ls.get("totc.moved"), since = moved && moved.hid === hid ? moved.at : 0, has = {}, rows = [];
+  for (const [k, d] of Object.entries(all)) {
+    const [c, id] = k.split("/"); if (!d || !id) continue;
+    const own = ["ratings", "skips", "swipe"].includes(c) && id.startsWith(seat + "_"), both = c === "paused" || c === "watch" || (c === "skips" && id.startsWith("s_"));
+    if (c === "ticks") { rows.push([k, d]); continue; }
+    if (!own && !both) continue;
+    if (c !== "watch" && since && (d.at || 0) <= since) continue;
+    if (!has[c]) has[c] = new Map((await within(getDocs(fcol(fb.fs, `households/${hid}/${c}`)))).docs.map(x => [x.id, x.data()]));
+    const old = has[c].get(id); if (!old || (own && (d.at || 0) > (old.at || 0))) rows.push([k, d]);
+  }
+  return rows;
+}
+/* on this phone right away; the server hears it now, or later when there is no connection */
 async function leaveHousehold() {
   const hh = ls.get("totc.hh"); if (!hh) return;
-  try { const u = await signedIn(); await deleteDoc(fdoc(fb.fs, `households/${hh.hid}/joins/${u.uid}`)); } catch (e) { console.warn(e); }
   ls.set("totc.hh", null); DB = null;
+  try { await within((async () => { const u = await signedIn(); const b = `households/${hh.hid}`;
+    const d = [deleteDoc(fdoc(fb.fs, `${b}/meta/seen_${hh.seat}`)).catch(() => {}), deleteDoc(fdoc(fb.fs, `${b}/joins/${u.uid}`))]; await Promise.all(d); })(), 5000); } catch (e) { console.warn(e); }
 }
 /* remove the whole couch from the server, for both phones: all data, the invite code, the couch and its members */
 async function dissolveHousehold() {
   const hh = ls.get("totc.hh"); if (!hh) return;
-  const u = await signedIn(); const base = "households/" + hh.hid;
-  await deleteDoc(fdoc(fb.fs, "codes/" + hh.code)); // first, so nothing is half deleted if the server doesn't allow it; nobody can join after this
+  const u = await within(signedIn()); const base = "households/" + hh.hid, codeRef = fdoc(fb.fs, "codes/" + hh.code);
+  if ((await within(getDoc(codeRef))).exists()) await within(deleteDoc(codeRef)); // already gone after a try that broke off. First, so nothing is half deleted if the server doesn't allow it; nobody can join after this
   for (const c of ["ratings", "ticks", "watch", "skips", "paused", "swipe", "meta"]) {
-    const docs = (await getDocs(fcol(fb.fs, base + "/" + c))).docs;
-    for (let i = 0; i < docs.length; i += 400) { const b = writeBatch(fb.fs); docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+    const docs = (await within(getDocs(fcol(fb.fs, base + "/" + c)))).docs;
+    for (let i = 0; i < docs.length; i += 400) { const b = writeBatch(fb.fs); docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await within(b.commit()); }
   }
-  const joins = (await getDocs(fcol(fb.fs, base + "/joins"))).docs;
+  const joins = (await within(getDocs(fcol(fb.fs, base + "/joins")))).docs;
   const b = writeBatch(fb.fs);   // rules check membership against the state before this batch, so this phone's own join can go in the same batch
   joins.filter(d => d.id !== u.uid).forEach(d => b.delete(d.ref));
   b.delete(fdoc(fb.fs, base)); b.delete(fdoc(fb.fs, `${base}/joins/${u.uid}`));
-  await b.commit();
+  await within(b.commit());
   ls.set("totc.hh", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); DB = null;
 }
 function setSeat(seat) { try { localStorage.setItem("totc.me", seat); } catch (e) {} }
@@ -194,7 +247,7 @@ async function getDb() {
     try { await signedIn();
       // the couch may have been deleted by the partner: then go back to this phone's own storage
       try { const h = await getDoc(fdoc(fb.fs, "households/" + hh.hid)); if (!h.exists() && !h.metadata.fromCache) throw {code: "permission-denied"}; }
-      catch (e) { if (e && e.code === "permission-denied") { ls.set("totc.hh", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); setTimeout(() => toastApp(tx("Your couch was deleted. Scores now stay on this phone.")), 1500); DB = localDb(); return DB; } }
+      catch (e) { if (e && e.code === "permission-denied") { ls.set("totc.hh", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); setTimeout(() => toastApp(tx("Your couch was deleted, with the scores in it. What you score from now on stays on this phone.")), 1500); DB = localDb(); return DB; } }
       DB = fireDb(hh.hid); return DB; } catch (e) { console.warn("Firebase", e); }
   }
   DB = localDb(); return DB;
@@ -210,13 +263,18 @@ async function countMe() {
     ls.set("totc.countDay", today);
   } catch (e) { console.warn("count", e); }
 }
-/* when creating a household: bring along what was saved on this phone before */
-async function migrateLocal(hid) {
-  const all = ls.get("totc.db") || {}; const rows = Object.entries(all);
+/* when creating or joining a household: bring along what was saved on this phone before */
+/* scores are whole numbers from -1 (didn't watch) to 4; an old import may hold halves */
+const wholeScore = v => { const n = v === null || v === "" ? NaN : +v; return n >= -1 && n <= 4 ? Math.round(n) + 0 : null; };
+async function copyToCouch(hid, rows) {
   for (let i = 0; i < rows.length; i += 400) {
     const b = writeBatch(fb.fs);
-    for (const [p, d] of rows.slice(i, i + 400)) b.set(fdoc(fb.fs, `households/${hid}/${p}`), d);
-    await b.commit();
+    for (const [p, d] of rows.slice(i, i + 400)) {
+      let x = d;
+      if (p.startsWith("ratings/")) { const s = wholeScore(d && d.s), id = +(d && d.id); if (s === null || !Number.isInteger(id)) continue; x = {...d, id, s}; } // one odd score would make Firebase refuse them all
+      b.set(fdoc(fb.fs, `households/${hid}/${p}`), x);
+    }
+    await within(b.commit(), 30000);
   }
 }
 
@@ -229,6 +287,7 @@ async function runRefresh(full) {
   const db = await getDb();
   try {
     if (!(await E.linked())) throw Object.assign(new Error(tx("Link Trakt first (gear → Link Trakt).")), {code: "no_token"});
+    await watchQueues(); await settleAccount();
     const D = await currentData();
     const ratings = liveRatings(await db.getAll("ratings"));
     const fullNow = full || !ls.get("totc.fullAt") || Date.now() - ls.get("totc.fullAt") > 7 * 864e5;
@@ -239,6 +298,7 @@ async function runRefresh(full) {
     await watchQueues(); for (const w of WL) if (w.status === "klaar") db.doc("watch/" + w.id).delete().catch(() => {});
     ls.set("totc.refMsg", (s.newWatched.length ? tx("Newly watched: {list}.", {list: s.newWatched.slice(0, 5).join(", ")}) + " " : "") + (s.newCands ? tx("{n} new recommendations.", {n: s.newCands}) : ""));
     await feedRunner(D); ls.set("totc.relogin", null);
+    for (let i = 0; syncing && i < 60; i++) await new Promise(r => setTimeout(r, 500)); // a check-off is on its way to Trakt: let it finish first
     setProgress(""); location.reload();
   } catch (e) {
     Dmem = null; // don't use half-updated data
@@ -295,7 +355,7 @@ function couchView(D) {
   V.c = (D.c || []).filter(c => !(String(c[0]) in pw));
   for (const x of D.w || []) {
     const k = String(x[0]), p = pw[k]; if (!p) continue;
-    const [ps1, pe1, pd] = p.split(":"); const S = +ps1, E2 = +pe1; const cur = V.ep[k];
+    const [ps1, pe1, pd0] = String(p).split(":"), pd = /^\d{4}-\d\d-\d\d$/.test(pd0) ? pd0 : ""; const S = +ps1, E2 = +pe1; const cur = V.ep[k];
     if (!S) continue;
     if (!cur) { V.ep[k] = [1, S, E2, epsLeftLocal((D.m || {})[k], [S, E2]), pd || ""]; continue; }
     if (S > cur[1] || (S === cur[1] && E2 > cur[2])) V.ep[k] = [cur[0], S, E2, epsLeftLocal((D.m || {})[k], [S, E2]), (pd || "") > (cur[4] || "") ? pd : cur[4]];
@@ -306,6 +366,30 @@ function couchView(D) {
 /* follow the queues with listeners: Firestore then only reads what changes */
 let TK = [], WL = [], qReady = null;
 const settled = t => Date.now() - (t.at || 0) > 6000; // a check-off can still be undone for 6 s: send it after that
+/* two phones on one Trakt account: the phone that made the check-off sends it; the other one only steps in after 90 s (that phone may be offline) */
+/* ... and only after seeing it wait for 20 s here: when both phones start at the same moment, the first one gets to send it */
+const seenWait = new Map();
+const myTurn = t => { const hh = ls.get("totc.hh"); if (!hh || (t.ph || t.by) === hh.seat) return true;
+  if (!seenWait.has(t.id)) seenWait.set(t.id, Date.now());
+  return Date.now() - (t.at || 0) > 90000 && Date.now() - seenWait.get(t.id) > 20000; };
+/* Linked again after unlinking. Another account? Then what was still waiting belongs to the old account: never send it to the new one. */
+async function settleAccount() {
+  const prev = ls.get("totc.prev"); if (!prev) return;
+  const me = await E.whoami(); if (!me) throw new Error(tx("Can't reach Trakt"));
+  ls.set("totc.slug", me);
+  if (prev.slug && prev.slug !== me) {
+    const db = await getDb(), hh = ls.get("totc.hh");
+    const mine = x => (x.at || 0) <= prev.at && !(x.to && Object.keys(x.to).length) && (!hh || (x.ph || x.by) === hh.seat);
+    const t = TK.filter(x => x.status === "wacht" && mine(x)), w = WL.filter(x => (x.status === "wacht" || x.status === "verwijder") && mine(x));
+    for (const x of t) db.doc("ticks/" + x.id).delete().catch(() => {});
+    for (const x of w) db.doc("watch/" + x.id).delete().catch(() => {});
+    TK = TK.filter(x => !t.includes(x)); WL = WL.filter(x => !w.includes(x));
+    for (const k of ["totc.D", "totc.refAt", "totc.fullAt"]) ls.set(k, null); Dmem = null; // the old account's shows
+    setTimeout(() => runRefresh(true), 1000);
+    if (t.length) toastApp(tx("Another Trakt account: {n} check-offs still waiting for the previous one were not sent.", {n: t.length}));
+  }
+  ls.set("totc.prev", null);
+}
 function watchQueues() {
   if (qReady) return qReady;
   qReady = getDb().then(db => Promise.all([
@@ -322,26 +406,28 @@ async function runSync() {
   if (syncing) return; syncing = true;
   try {
     await watchQueues(); await watchCouch();
+    if (await E.linked()) await settleAccount();
     const db = await getDb();
     if (sepOn()) { await syncSeparate(db); return; }
     // already sent while "each your own account" was on: on one shared account that's enough, so just close them
     const sentBefore = x => x.to && Object.keys(x.to).length;
     for (const t of TK) if (t.status === "wacht" && sentBefore(t)) db.doc("ticks/" + t.id).merge({status: "klaar", syncedAt: Date.now()});
     for (const w of WL) if ((w.status === "wacht" || w.status === "verwijder") && sentBefore(w)) (w.status === "verwijder" ? db.doc("watch/" + w.id).delete() : db.doc("watch/" + w.id).merge({status: "klaar", syncedAt: Date.now()}));
-    const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !sentBefore(t) && settled(t)), t => `${t.sid}:${t.s}:${t.e}`);
+    const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !sentBefore(t) && settled(t) && myTurn(t)), t => `${t.sid}:${t.s}:${t.e}`);
     const watch = WL.filter(w => (w.status === "wacht" || w.status === "verwijder") && !sentBefore(w))
       .map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
     for (const t of tdup) db.doc("ticks/" + t.id).merge({status: "klaar", syncedAt: Date.now(), dup: true});   // the same episode checked off twice: send once
     if (!ticks.length && !watch.length) return;
     if (!(await E.linked())) return;
-    const out = await E.push(ticks, watch);
+    const out = await E.push(ticks, watch); if (out.later) setTimeout(runSync, out.later + 1000);
     if (out.offline && !ls.get("totc.offlineSaid")) { ls.set("totc.offlineSaid", 1); toastApp(tx("No connection with Trakt. Your check-offs are saved and go to Trakt later.")); }
     if (!out.offline) ls.set("totc.offlineSaid", null);
     if (out.done.length || out.wdone.length) ls.set("totc.relogin", null);
     for (const id of out.done) { const t = ticks.find(x => x.id === id); db.doc("ticks/" + id).set({...strip(t), status: "klaar", syncedAt: Date.now()}); }
     for (const [id, why] of Object.entries(out.failed)) { const t = ticks.find(x => x.id === id); db.doc("ticks/" + id).set({...strip(t), status: "fout", reason: why}); }
     for (const id of out.wdone) { const w = watch.find(x => x.id === id); w.op === "add" ? db.doc("watch/" + id).set({...strip(w), status: "klaar", syncedAt: Date.now()}) : db.doc("watch/" + id).delete(); }
-    for (const [id, why] of Object.entries(out.wfailed)) { const w = watch.find(x => x.id === id); db.doc("watch/" + id).set({...strip(w), status: "fout", reason: why}); }
+    for (const [id, why] of Object.entries(out.wfailed)) { const w = watch.find(x => x.id === id); db.doc("watch/" + id).set({...strip(w), op: w.op, status: "fout", reason: why}); }
+    sayRefused(out, ticks, watch);
     // a newly started show (not in the watched list yet)? refresh so it shows up in Keep watching
     if (out.done.length) { const D = await currentData(); const w = new Set(D.w.map(x => x[0]));
       if (ticks.some(t => out.done.includes(t.id) && !w.has(t.sid))) setTimeout(() => runRefresh(false), 1500); }
@@ -350,6 +436,15 @@ async function runSync() {
     else if (e.code === "no_token") toastApp(tx("Checking off is waiting: link Trakt again (gear)."));
     else console.warn(e);
   } finally { syncing = false; }
+}
+/* Trakt refused something: it shows as not watched again, so say why instead of letting it vanish */
+function sayRefused(out, ticks, watch) {
+  const title = sid => { const D = Dmem || {}; const x = (D.w || []).concat(D.c || []).find(r => r[0] === sid); return x ? x[2] : tx("A show"); };
+  const f = Object.entries(out.failed), w = Object.entries(out.wfailed);
+  if (f.length === 1) { const t = ticks.find(x => x.id === f[0][0]);
+    toastApp(tx("Trakt didn't accept {show} {ep} ({why}). It's not checked off.", {show: title(t.sid), ep: "S" + String(t.s).padStart(2, "0") + "E" + String(t.e).padStart(2, "0"), why: f[0][1]})); }
+  else if (f.length) toastApp(tx("Trakt didn't accept {n} check-offs ({why}). They're not checked off.", {n: f.length, why: f[0][1]}));
+  else if (w.length) toastApp(tx("Trakt didn't change the watchlist for {show} ({why}).", {show: title(watch.find(x => x.id === w[0][0]).sid), why: w[0][1]}));
 }
 const strip = o => { const x = {...o}; delete x.id; delete x.op; return x; };
 /* the same episode checked off on both phones at once: keep the oldest, the rest are duplicates */
@@ -369,14 +464,14 @@ async function syncSeparate(db) {
   const old = x => Date.now() - (x.at || 0) > 14 * 864e5;
   const isOpen = x => x.status === "wacht" || x.status === "verwijder";
   const finish = (coll, x) => coll === "watch" && x.status === "verwijder" ? db.doc("watch/" + x.id).delete() : db.doc(coll + "/" + x.id).merge({status: "klaar", syncedAt: Date.now()});
-  const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !(t.to && t.to[me]) && settled(t)), t => `${t.sid}:${t.s}:${t.e}`);
+  const [ticks, tdup] = dedupe(TK.filter(t => t.status === "wacht" && t.sid && !(t.to && t.to[me]) && settled(t) && (!same || myTurn(t))), t => `${t.sid}:${t.s}:${t.e}`);
   // a duplicate of an episode that this account already has or is getting now: mark it as sent here too
   const has = new Set(TK.filter(t => t.to && t.to[me]).map(t => `${t.sid}:${t.s}:${t.e}`));
   for (const t of tdup.concat(ticks.filter(t => has.has(`${t.sid}:${t.s}:${t.e}`)))) db.doc("ticks/" + t.id).merge({to: {[me]: Date.now()}});
   ticks.splice(0, ticks.length, ...ticks.filter(t => !has.has(`${t.sid}:${t.s}:${t.e}`)));
   const watch = WL.filter(w => isOpen(w) && !(w.to && w.to[me])).map(w => ({...w, op: w.status === "wacht" ? "add" : "remove"}));
   if (ticks.length || watch.length) {
-    const out = await E.push(ticks, watch);
+    const out = await E.push(ticks, watch); if (out.later) setTimeout(runSync, out.later + 1000);
     if (out.offline && !ls.get("totc.offlineSaid")) { ls.set("totc.offlineSaid", 1); toastApp(tx("No connection with Trakt. Your check-offs are saved and go to Trakt later.")); }
     if (!out.offline) ls.set("totc.offlineSaid", null);
     if (out.done.length || out.wdone.length) ls.set("totc.relogin", null);
@@ -385,7 +480,8 @@ async function syncSeparate(db) {
     for (const id of out.done) await mark("ticks", ticks.find(x => x.id === id));
     for (const id of out.wdone) await mark("watch", watch.find(x => x.id === id));
     for (const [id, why] of Object.entries(out.failed)) db.doc("ticks/" + id).merge({status: "fout", reason: why});
-    for (const [id, why] of Object.entries(out.wfailed)) db.doc("watch/" + id).merge({status: "fout", reason: why});
+    for (const [id, why] of Object.entries(out.wfailed)) db.doc("watch/" + id).merge({op: watch.find(x => x.id === id).op, status: "fout", reason: why});
+    sayRefused(out, ticks, watch);
   }
   // close what the partner finished in the meantime, or what has waited for two weeks
   for (const t of TK) if (t.status === "wacht" && t.to && t.to[me] && (both(t) || old(t))) finish("ticks", t);
@@ -480,6 +576,7 @@ async function runnerFresh() {
 
 /* ---------- Discover: add a show right away ---------- */
 window.SAHooks = {
+  seat: () => (ls.get("totc.hh") || {}).seat || null, // which phone of the couch this is
   async addShow(id) {
     const D = await currentData();
     const r = await E.addShow(D, id);
@@ -515,7 +612,7 @@ function installHint() {
   bar.innerHTML = ios
     ? `<div><strong>${esc(tx("Put it on your home screen"))}</strong><span class="small muted">${esc(tx("In Safari, tap Share and then Add to Home Screen. It then opens like a normal app."))}</span></div>`
     : `<div><strong>${esc(tx("On Android?"))}</strong><span class="small muted">${esc(tx("The app works better than this web version: it can send notifications."))}</span></div>` +
-      (CFG.githubRepo ? `<a class="btn primary" href="https://github.com/${esc(CFG.githubRepo)}/releases/latest" target="_blank" rel="noopener">${esc(tx("Get the app"))}</a>` : "");
+      `<a class="btn primary" href="https://play.google.com/store/apps/details?id=io.github.twoonthecouch" target="_blank" rel="noopener">${esc(tx("Get the app"))}</a>`;
   const x = document.createElement("button"); x.className = "btn ghost"; x.type = "button"; x.textContent = tx("Close");
   x.addEventListener("click", () => { ls.set("totc.hintDone", true); bar.remove(); });
   bar.appendChild(x);
@@ -541,7 +638,12 @@ function setProgress(m) {
   let pct; for (const [k, base, span] of STAGES) if (m.startsWith(tx(k + "…").replace(/….*$/, "").slice(0, 12))) { pct = base + (span || 0) * part; break; }
   window.SABusy(true, m.replace(/…\s*\d+\/\d+$/, "…").replace(/…$/, ""), pct);
 }
-function toastApp(m, extra) { const el = $("#toast"); if (!el) return; el.innerHTML = "<span>" + esc(m) + "</span>" + (extra || ""); el.hidden = false; setTimeout(() => el.hidden = true, 6000); }
+function toastApp(m, extra) {
+  const el = $("#toast"); if (!el) return;
+  if (!el.hidden && el.querySelector("[data-undo],[data-undos]")) { setTimeout(() => toastApp(m, extra), 500); return; } // don't take Undo away
+  el.innerHTML = "<span>" + esc(m) + "</span>" + (extra || ""); el.hidden = false;
+  clearTimeout(window.SAToastT); window.SAToastT = setTimeout(() => { el.hidden = true; }, 6000); // one timer, shared with app.js
+}
 /* Trakt refused the link: remember it, show Link again in the settings, and offer it right away */
 function markRelogin() { ls.set("totc.relogin", 1); renderAppSettings();
   toastApp(tx("Checking off is waiting: link Trakt again (gear)."), `<button class="linkbtn" type="button" data-linktrakt="1">${esc(tx("Link again"))}</button>`); }
@@ -558,7 +660,7 @@ async function linkTrakt(box, done, btn) {
     const dc = await E.deviceCode();
     box.innerHTML = `<p>${esc(tx("Go to"))} <a href="${esc(dc.verification_url)}" target="_blank" rel="noopener"><strong>${esc(dc.verification_url.replace("https://", ""))}</strong></a> ${esc(tx("and enter this code:"))}</p><p class="trcode">${esc(dc.user_code)}</p><p class="small muted">${esc(tx("Waiting for approval…"))}</p>`;
     try { await navigator.clipboard.writeText(dc.user_code); box.insertAdjacentHTML("beforeend", `<p class="small muted">${esc(tx("Code copied"))}</p>`); } catch (e) {}
-    await E.pollDevice(dc); ls.set("totc.slug", null); ls.set("totc.relogin", null); mySlug().catch(() => {});
+    await E.pollDevice(dc); if (!ls.get("totc.prev") && ls.get("totc.slug")) ls.set("totc.prev", {slug: ls.get("totc.slug"), at: Date.now()}); ls.set("totc.slug", null); ls.set("totc.relogin", null); mySlug().catch(() => {});
     box.innerHTML = `<p class="small">${esc(tx("Linked!"))}</p>`;
     runSync(); done && done();
   } catch (e) {
@@ -628,7 +730,8 @@ function couchHtml(hh) {
   return `<p class="small muted">${esc(tx("Share scores and check-offs with your partner. Anonymous: no account, no email, just a code."))}</p>
       <div class="row2"><button class="btn primary" type="button" id="hhNew">${esc(tx("Start a couch"))}</button></div>
       <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
-      <div class="row2"><button class="btn" type="button" id="hhJoin">${esc(tx("Join"))}</button></div>`;
+      <div class="row2"><button class="btn" type="button" id="hhJoin">${esc(tx("Join"))}</button></div>
+      <p class="small muted">${esc(tx("Your own scores on this phone come along. Scores you filled in for your partner don't."))}</p>`;
 }
 /* Firebase errors read like "Firebase: Error (auth/network-request-failed)": say what to do instead */
 const fbMsg = e => { const m = String(e && e.message || e);
@@ -637,19 +740,20 @@ const fbMsg = e => { const m = String(e && e.message || e);
 function bindCouch(root, after) {
   const on = (id, f) => { const b = root.querySelector("#" + id); if (b) b.onclick = f; };
   const msg = t => { const m = root.querySelector("#hhMsg"); if (m) m.textContent = t; };
-  on("hhNew", async () => { msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(fbMsg(e)); } });
-  const join = async (code, want) => { msg(tx("Joining…")); try { await joinHousehold(code, want); after(); } catch (e) {
+  const lock = v => { for (const b of root.querySelectorAll("#hhNew,#hhJoin,#hhLeave,#hhDelete,[data-seat]")) b.disabled = v; }; // a second tap would start a second couch
+  on("hhNew", async () => { lock(true); msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(fbMsg(e)); } finally { lock(false); } });
+  const join = async (code, want) => { lock(true); msg(tx("Joining…")); try { await joinHousehold(code, want); after(); } catch (e) {
     if (e.code !== "full") { msg(fbMsg(e)); return; }
     const m = root.querySelector("#hhMsg"); if (!m) return;
     m.innerHTML = `${esc(e.message)}<span class="row2" style="margin-top:.5rem"><button class="btn" type="button" data-seat="a">${esc(tx("I started this couch"))}</button><button class="btn" type="button" data-seat="b">${esc(tx("I joined this couch"))}</button></span>`;
-    for (const b of m.querySelectorAll("[data-seat]")) b.onclick = () => join(e.couchCode, b.dataset.seat); } };
+    for (const b of m.querySelectorAll("[data-seat]")) b.onclick = () => join(e.couchCode, b.dataset.seat); } finally { lock(false); } };
   on("hhJoin", () => join(root.querySelector("#hhCode").value));
   on("hhLeave", async () => { const b = root.querySelector("#hhLeave");
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again to leave"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Leave couch"); } }, 4000); return; }
-    await unpublishSeen(); ls.set("totc.sep", false); ls.set("totc.pseen", null); await leaveHousehold(); location.reload(); });
+    ls.set("totc.sep", false); ls.set("totc.pseen", null); ls.set("totc.seenAt", 0); await leaveHousehold(); location.reload(); });
   on("hhDelete", async () => { const b = root.querySelector("#hhDelete");
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again: delete for both of you"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Delete couch"); } }, 5000); return; }
-    msg(tx("Deleting…")); try { await dissolveHousehold(); location.reload(); } catch (e) { msg(fbMsg(e)); } });
+    lock(true); msg(tx("Deleting…")); try { await dissolveHousehold(); location.reload(); } catch (e) { msg(fbMsg(e)); lock(false); } });
   const sep = root.querySelector("#hhSep");
   if (sep) sep.onchange = async () => {
     const v = sep.checked; ls.set("totc.sep", v);
@@ -660,8 +764,8 @@ function bindCouch(root, after) {
   };
   on("hhShare", async () => { const hh = ls.get("totc.hh"); const web = WEBAPP ? location.origin : CFG.webUrl;
     const text = [tx("Join me on Two on the Couch with code {code}", {code: fmtCode(hh.code)}),
-      // Android: the Play Store (opens the Play Store app); only the GitHub APK build points to GitHub releases
-      tx("Android: {url}", {url: PLAY || WEBAPP || !CFG.githubRepo ? "https://play.google.com/store/apps/details?id=io.github.twoonthecouch" : `https://github.com/${CFG.githubRepo}/releases/latest`}),
+      // Android: the Play Store (opens the Play Store app), also from the last GitHub APK
+      tx("Android: {url}", {url: "https://play.google.com/store/apps/details?id=io.github.twoonthecouch"}),
       web ? tx("iPhone or computer: {url}", {url: web}) : ""].filter(Boolean).join("\n");
     try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toastApp(tx("Code copied")); } } catch (e) {} });
 }
@@ -727,13 +831,14 @@ async function renderAppSettings() {
       <label class="toggle"><input type="checkbox" id="setCount"${ls.get("totc.count") === false ? "" : " checked"}> ${esc(tx("Count me anonymously (one +1 per day, nothing else)"))}</label>
       <p class="small muted" id="appVer"></p>
     `)}
-    ${fold("help", tx("Help & FAQ"), tx("Getting started, messages and questions"), `<div class="helpdoc">${helpHtml()}</div>`)}
+    ${fold("help", tx("Help & FAQ"), tx("Getting started, messages and questions"), `<button class="btn" type="button" id="tourBtn">${esc(tx("Show the tour again"))}</button><div class="helpdoc">${helpHtml()}</div>`)}
     ${fold("about", tx("About"), tx("Feedback, privacy and source code"), `
       <p class="small muted">${esc(tx("Two on the Couch is free and open source, with no ads. Show data from Trakt; streaming services, runtimes and artwork from TMDB. Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB."))}</p>
       <img src="icons/tmdb.svg" alt="TMDB" width="108" height="14" style="display:block;margin:8px 0 12px">
       <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div>
       <p class="small muted">${esc(tx("Found a bug or have an idea? We read everything."))}</p>
       <div class="row2"><a class="btn" href="mailto:${CONTACT}?subject=${encodeURIComponent("Two on the Couch feedback")}">${esc(tx("Send feedback"))}</a></div>`)}`;
+  const tb = $("#tourBtn"); if (tb) tb.onclick = startTour;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
   { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")} & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`; }
   for (const d of $("#settings").querySelectorAll("details.appset.fold[data-fold]")) d.ontoggle = () => { if (d.open) FOLD_OPEN.add(d.dataset.fold); else FOLD_OPEN.delete(d.dataset.fold); };
@@ -750,7 +855,13 @@ async function renderAppSettings() {
   on("trHelp", () => openHelp(ls.get("totc.relogin") ? "errors" : "start"));
   for (const l of host.querySelectorAll('.helpdoc a[href^="#"]')) l.onclick = ev => { ev.preventDefault();
     const t = host.querySelector(".helpdoc " + CSS.escape(l.getAttribute("href")).replace(/^\\#/, "#")); if (t) t.scrollIntoView({behavior: "smooth", block: "start"}); };
-  on("trUnlink", async () => { await E.unlink(); ls.set("totc.slug", null); ls.set("totc.relogin", null); renderAppSettings(); });
+  on("trUnlink", async () => {
+    let slug = ls.get("totc.slug"); if (!slug) slug = await E.whoami().catch(() => null);
+    unpublishSeen();
+    await E.unlink(); ls.set("totc.prev", {slug, at: Date.now()}); ls.set("totc.slug", null); ls.set("totc.relogin", null);
+    for (const k of ["totc.D", "totc.refAt", "totc.fullAt"]) ls.set(k, null); // these shows belong to the old account; scores stay
+    Dmem = null; try { const D = await currentData(); await scheduleUpcoming(D); await feedRunner(D); } catch (e) { console.warn("unlink", e); }
+    renderAppSettings(); });
   bindCouch(host, () => location.reload());
   on("ntOn", async () => { try { await LocalNotifications.requestPermissions(); ls.set("totc.notify", true); const D = await currentData(); await feedRunner(D); } catch (e) {} renderAppSettings(); });
   on("ntTest", async () => { toastApp(tx("Checking for new episodes…")); const l = await runNotify(true) || [];
@@ -771,7 +882,7 @@ async function renderAppSettings() {
   { const f = document.getElementById("nfFile"); if (f) f.onchange = () => netflixImport(f); }
   on("impGo", async () => {
     try { const d = JSON.parse($("#impTxt").value); const db = await getDb(); let n = 0;
-      for (const p of ["a", "b"]) for (const [id, sc] of Object.entries(d[p] || {})) { const v = +sc; if (!(v >= -1 && v <= 4) || !(+id > 0)) continue;
+      for (const p of ["a", "b"]) for (const [id, sc] of Object.entries(d[p] || {})) { const v = wholeScore(sc); if (v === null || !(Number.isInteger(+id) && +id > 0)) continue;
         db.collection("ratings").doc(p + "_" + (+id)).set({p, id: +id, s: v, at: Date.now()}); n++; }
       toastApp(tx("{n} scores imported.", {n})); $("#impTxt").value = "";
     } catch (e) { toastApp(tx("That isn't valid JSON.")); } });
@@ -782,7 +893,7 @@ async function renderAppSettings() {
 const DEMO = () => !!ls.get("totc.demo");
 const CONTACT = "twoonthecouch.app@gmail.com";
 /* "What's new": shown once after an update (not on a fresh install); only versions listed here get a note */
-const WHATS_NEW = {"1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
+const WHATS_NEW = {"1.3.4": ["A short tour shows you around; find it again under Help & FAQ", "Tap a poster for episodes and choices, instead of going to Trakt", "Scores after a finished season now show what you tapped", "The welcome screens have a Back button", "Checking off is more reliable, also with two phones or no internet", "A short buzz when you check off, match or give a score", "Choices on a card now look like buttons; Watched is now Check off", "Joining a couch takes your own scores along"], "1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
 async function appVersion() { try { return NATIVE ? (await App.getInfo()).version : null; } catch (e) { return null; } }
 async function whatsNew() {
   const v = await appVersion(); if (!v) return;
@@ -819,12 +930,12 @@ async function startDemo() {
   // the demo replaces what is stored on this phone: never for someone who already linked Trakt or shares a couch
   if (ls.get("totc.hh") || await E.linked()) { toastApp(tx("The demo is only for trying the app before you link Trakt.")); return; }
   const d = shiftDemo(await (await realFetch("demo/demo.json")).json());
-  ls.set("totc.D", d.D); ls.set("totc.db", d.db); ls.set("totc.demo", true); ls.set("totc.welcomed", true); ls.set("totc.refAt", Date.now());
+  ls.set("totc.D", d.D); ls.set("totc.db", d.db); ls.set("totc.demo", true); ls.set("totc.welcomed", true); ls.set("totc.refAt", Date.now()); if (!ls.get("totc.tourSeen")) ls.set("totc.tour", true);
   try { localStorage.setItem("totc.nameA", d.names[0]); localStorage.setItem("totc.nameB", d.names[1]); } catch (e) {}
   location.reload();
 }
 function exitDemo() { // back to a clean start; language, country and look stay
-  const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay"]);
+  const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay", "totc.tourSeen"]);
   try { Object.keys(localStorage).filter(k => k.startsWith("totc.") && !keep.has(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
   location.reload();
 }
@@ -850,17 +961,24 @@ function svcChoices(cc) {
 /* first start: language, Trakt, couch, names */
 function welcome() {
   const w = document.createElement("div"); w.className = "welcome"; w.id = "welcome"; w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true");
-  document.body.appendChild(w); document.body.style.overflow = "hidden";
-  let step = 0;
-  const close = async () => { ls.set("totc.welcomed", true); const v = await appVersion(); if (v) ls.set("totc.seenVer", v); w.remove(); document.body.style.overflow = "";
+  document.body.appendChild(w); document.body.style.overflow = "hidden"; $(".wrap").inert = true;
+  new MutationObserver(() => { const h = w.querySelector("h1, h2"); if (h && !w.contains(document.activeElement)) { h.tabIndex = -1; h.focus({preventScroll: true}); } }).observe(w, {childList: true}); // each step: a screen reader starts at its title
+  let step = 0, keep = null; // keep: saves what was filled in on this step before going back
+  const goBack = async () => { if (!step) return false; const k = keep, s = step; keep = null; if (k) try { await k(); } catch (e) {} if (step === s) { step--; render(); } return true; };
+  if (NATIVE) App.addListener("backButton", () => { if (step) goBack(); else App.minimizeApp(); });
+  w.addEventListener("click", e => { if (e.target.closest("#wBack")) goBack(); });
+  const close = async () => { ls.set("totc.welcomed", true); if (!ls.get("totc.tourSeen")) ls.set("totc.tour", true); const v = await appVersion(); if (v) ls.set("totc.seenVer", v); w.remove(); document.body.style.overflow = "";
     // reload so the chosen language and country are in effect, then refresh once if this is the first time
     if ((await E.linked()) && !ls.get("totc.refAt")) ls.set("totc.refreshNow", true);
     location.reload(); };
   const render = async () => {
-    const dots = `<div class="wdots" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>`;
+    const at = step; keep = null; // the step can change while something is being looked up
+    const back = `<button class="btn ghost wback" type="button" id="wBack">${esc(tx("Back"))}</button>`;
+    const dots = `<div class="wdots" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>`;
     if (step === 0) {
       w.innerHTML = `<div class="wcard"><img class="wlogo" src="icons/standaard.png" alt="" width="88" height="88"><h1>Two on the <span>Couch</span></h1>
-        <p class="wlead">${esc(tx("Stop scrolling, start watching. Pick shows together, keep track of where you are, and see what you both love."))}</p>
+        <h2>${esc(tx("Pick what to watch, together"))}</h2><ul class="wlist">${["Pick a series together", "See which episode you're on", "Get tips that suit you both"].map(t => `<li>${esc(tx(t))}</li>`).join("")}</ul>
+        <p class="small muted">${esc(tx("The app uses Trakt, a free service that keeps track of what you watch. You can try the demo without it."))}</p>
         <label>${esc(tx("Language"))}${sel("wLang", I18N.langs, I18N.lang)}</label>
         <label>${esc(tx("Country for streaming services"))}${sel("wCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
         <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Get started"))}</button>
@@ -870,38 +988,32 @@ function welcome() {
       $("#wNext").onclick = () => { ls.set("totc.country", $("#wCountry").value); step = 1; render(); };
       $("#wDemo").onclick = () => { ls.set("totc.country", $("#wCountry").value); startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))); };
     } else if (step === 1) {
-      const linked = await E.linked();
+      const linked = await E.linked(); if (step !== at) return;
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Link Trakt"))}</h2>
         <p class="wlead">${esc(tx("Two on the Couch reads what you've watched from Trakt, and sends the episodes you check off back. Share one account, or each link your own and switch that on under Your couch."))}</p>
         <div id="wTrakt">${linked ? `<p>${esc(tx("Linked!"))}</p>` : `<button class="btn primary" type="button" id="wLink">${esc(tx("Link Trakt"))}</button>`}</div>
         <p class="small muted">${esc(tx("No Trakt account yet? It's free at trakt.tv, and you can fill it with your Netflix history later under Settings → Data."))}</p>
-        <button class="btn${linked ? " primary" : ""} wnext" type="button" id="wNext">${esc(linked ? tx("Next") : tx("Skip for now"))}</button>${dots}</div>`;
-      const lb = w.querySelector("#wLink"); if (lb) lb.onclick = () => linkTrakt(w.querySelector("#wTrakt"), () => render(), lb);
+        <button class="btn${linked ? " primary" : ""} wnext" type="button" id="wNext">${esc(linked ? tx("Next") : tx("Skip for now"))}</button>${back}${dots}</div>`;
+      const lb = w.querySelector("#wLink"); if (lb) lb.onclick = () => linkTrakt(w.querySelector("#wTrakt"), () => { if (step === 1) render(); }, lb);
       $("#wNext").onclick = () => { step = 2; render(); };
     } else if (step === 2) {
       const hh = ls.get("totc.hh");
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Your couch"))}</h2><div id="wCouch">${couchHtml(hh)}<p class="small muted" id="hhMsg"></p></div>
-        <button class="btn${hh ? " primary" : ""} wnext" type="button" id="wNext">${esc(hh ? tx("Next") : tx("Just me for now"))}</button>${dots}</div>`;
-      bindCouch(w, () => render());
+        <button class="btn${hh ? " primary" : ""} wnext" type="button" id="wNext">${esc(hh ? tx("Next") : tx("Just me for now"))}</button>${back}${dots}</div>`;
+      bindCouch(w, () => { if (step === 2) render(); });
       $("#wNext").onclick = () => { step = 3; render(); };
     } else if (step === 3) {
       const db = await getDb(); let cur = [];
       try { cur = await new Promise(res => { const off = db.doc("meta/services").onSnapshot(sn => { off && off(); res(sn.exists && Array.isArray(sn.data().list) ? sn.data().list : []); }); }); } catch (e) {}
+      if (step !== at) return;
       const list = svcChoices(ls.get("totc.country") || I18N.country); const picked = new Set(cur);
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Your streaming services"))}</h2>
         <p class="wlead">${esc(tx("Which ones do you have? Tips you can watch right away get marked. You can change this later under Filters."))}</p>
         <div class="chipsel wsvc" id="wSvc">${list.map(n => `<button type="button" data-svc="${esc(n)}" aria-pressed="${picked.has(n)}">${esc(n)}</button>`).join("")}</div>
-        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${dots}</div>`;
-      w.querySelector("#wSvc").onclick = e => { const b = e.target.closest("button[data-svc]"); if (!b) return; const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); on ? picked.add(b.dataset.svc) : picked.delete(b.dataset.svc); };
-      $("#wNext").onclick = async () => { try { await db.doc("meta/services").set({list: [...picked], at: Date.now()}); } catch (e) {} step = 4; render(); };
-    } else if (step === 5) {
-      const card = (t, d) => `<div class="wtip"><strong>${esc(t)}</strong><span>${esc(d)}</span></div>`;
-      w.innerHTML = `<div class="wcard"><h2>${esc(tx("You're all set"))}</h2>
-        ${card(tx("Tonight"), tx("Your next episodes, and one pick for the two of you. Tap ⋯ on a show for a short recap of where you were."))}
-        ${card(tx("Us"), tx("Rate shows you've both seen. The more you rate, the better the picks."))}
-        ${card(tx("For you"), tx("Suggestions with the score each of you would probably give."))}
-        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Let's watch"))}</button>${dots}</div>`;
-      $("#wNext").onclick = () => close();
+        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${back}${dots}</div>`;
+      const save = async () => { try { await Promise.race([db.doc("meta/services").set({list: [...picked], at: Date.now()}), new Promise(r => setTimeout(r, 1500))]); } catch (e) {} }; // without internet Firebase keeps it and sends it later
+      w.querySelector("#wSvc").onclick = e => { const b = e.target.closest("button[data-svc]"); if (!b) return; const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); on ? picked.add(b.dataset.svc) : picked.delete(b.dataset.svc); keep = save; };
+      $("#wNext").onclick = async () => { await save(); if (step === at) { step = 4; render(); } };
     } else {
       const seat = (ls.get("totc.hh") || {}).seat || "a";
       const you = seat === "a" ? "inA" : "inB", them = seat === "a" ? "inB" : "inA";
@@ -910,22 +1022,109 @@ function welcome() {
         <p class="wlead">${esc(tx("Names stay on this phone. They're only used to show who rated what."))}</p>
         <label>${esc(tx("Your name"))}<input type="text" id="wYou" maxlength="20" value="${esc(nm(seat === "a" ? "totc.nameA" : "totc.nameB"))}"></label>
         <label>${esc(tx("Your partner's name"))}<input type="text" id="wThem" maxlength="20" value="${esc(nm(seat === "a" ? "totc.nameB" : "totc.nameA"))}"></label>
-        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${dots}</div>`;
-      $("#wNext").onclick = () => {
+        <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${back}${dots}</div>`;
+      keep = () => {
         const y = $("#wYou").value.trim(), t = $("#wThem").value.trim();
         try { if (y) localStorage.setItem(seat === "a" ? "totc.nameA" : "totc.nameB", y); if (t) localStorage.setItem(seat === "a" ? "totc.nameB" : "totc.nameA", t); } catch (e) {}
-        step = 5; render();
       };
+      const save = keep; $("#wNext").onclick = () => { save(); close(); };
     }
   };
   render();
+}
+
+/* ---------- dialogs: move the focus in, keep what is behind out of reach, and put the focus back afterwards ---------- */
+const DIALOGS = ["epSheet", "actSheet", "finSheet", "sw", "qr"];
+function watchDialogs() {
+  const wrap = $(".wrap"), els = DIALOGS.map(id => document.getElementById(id)).filter(Boolean); let back = null, was = false;
+  document.addEventListener("focusin", e => { if (wrap.contains(e.target)) back = e.target; });
+  const update = () => {
+    const open = els.filter(el => !el.hidden).pop();
+    wrap.inert = !!(open || $("#tour") || $("#welcome"));
+    if (open && !open.contains(document.activeElement)) open.focus({preventScroll: true});
+    if (!open && was && back && back.isConnected && (!document.activeElement || document.activeElement === document.body || els.some(el => el.hidden && el.contains(document.activeElement)))) back.focus({preventScroll: true});
+    was = !!open;
+  };
+  const mo = new MutationObserver(update);
+  for (const el of els) { el.tabIndex = -1; mo.observe(el, {attributes: true, attributeFilter: ["hidden"]}); }
+}
+
+/* ---------- short tour of the Tonight screen: 4 steps, once after the first start, again from Help ---------- */
+const TOUR = [
+  {title: "Pick together", body: () => tx("You each say yes or no. Two yeses is a match."), at: ["#swBtn"]},
+  {title: "Seen it? Tap the tick", at: ["#contList [data-tick]", "#contWrap"],
+    body: async () => tx("The app remembers where you are.") + (!DEMO() && (await E.linked()) ? " " + tx("It's saved in Trakt too.") : "")},
+  {title: "Ratings and new shows", body: () => tx("Rate shows under Us to get better tips. Find new shows under For you and Discover."), at: ["#t-rate, #t-recs, #t-find"]},
+  {title: "Need help?", body: () => tx("Help & FAQ is in Settings. You can restart this tour there."), at: ["#gear"]}];
+let tourStep = null; // set while the tour is open: go(-1) is the Android back button, end() is Skip
+// the box around all elements of the first selector that shows something
+function tourRect(selectors) {
+  for (const sel of selectors) {
+    let r = [...document.querySelectorAll(sel)].map(el => el.getBoundingClientRect()).filter(x => x.width && x.height);
+    const whole = r.filter(x => x.left >= 0 && x.right <= innerWidth); if (whole.length) r = whole; // a row that scrolls sideways: only what is fully in view
+    if (r.length) { const left = Math.min(...r.map(x => x.left)), top = Math.min(...r.map(x => x.top));
+      return {left, top, width: Math.max(...r.map(x => x.right)) - left, height: Math.max(...r.map(x => x.bottom)) - top}; }
+  }
+  return null;
+}
+function startTour() {
+  if (tourStep || $("#welcome")) return;
+  if ($("#settings") && !$("#settings").hidden) $("#setClose").click();
+  $("#t-tonight").click();
+  const box = document.createElement("div"); box.id = "tour"; box.className = "tour";
+  box.innerHTML = `<div class="tspot"></div><div class="tcard" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourBody"></div>`;
+  document.body.appendChild(box);
+  const spot = box.firstChild, card = box.lastChild, wrap = $(".wrap");
+  wrap.inert = true; document.body.style.overflow = "hidden";
+  let i = 0, last = "";
+  const place = () => {
+    const r = tourRect(TOUR[i].at), h = card.offsetHeight, vh = innerHeight, key = JSON.stringify([r, h, vh]);
+    if (key === last) return; last = key;
+    box.classList.toggle("nospot", !r);
+    if (r) Object.assign(spot.style, {left: r.left - 4 + "px", top: r.top - 4 + "px", width: r.width + 8 + "px", height: r.height + 8 + "px"});
+    let top = (vh - h) / 2; // below the highlighted part, else above it
+    if (r) { if (r.top + r.height + 16 + h <= vh - 8) top = r.top + r.height + 16; else if (r.top - 16 - h >= 8) top = r.top - 16 - h;
+      else top = r.top + r.height / 2 < vh / 2 ? vh - h - 8 : 8; } // no room on either side: as far away as possible
+    card.style.top = Math.max(8, top) + "px";
+  };
+  const show = async () => {
+    const n = i, s = TOUR[n], body = await s.body(); if (n !== i) return;
+    const el = document.querySelector(s.at[0]) || document.querySelector(s.at[s.at.length - 1]);
+    window.scrollTo(0, 0); // every step starts from the top, so the gear is in view again after step 2
+    if (el && i < 2) window.scrollBy(0, Math.max(0, el.getBoundingClientRect().bottom - innerHeight * 0.45)); // keep it clear of the tab bar, with room for the card
+    card.innerHTML = `<p class="small muted">${esc(tx("Step {n} of {total}", {n: i + 1, total: TOUR.length}))}</p>
+      <h2 id="tourTitle" tabindex="-1">${esc(tx(s.title))}</h2><p id="tourBody">${esc(body)}</p>
+      <div class="trow">${i < TOUR.length - 1 ? `<button class="btn ghost" type="button" id="tourSkip">${esc(tx("Skip"))}</button>` : ""}
+      <button class="btn primary" type="button" id="tourNext">${esc(i < TOUR.length - 1 ? tx("Next") : tx("Done"))}</button></div>`;
+    const skip = card.querySelector("#tourSkip"); if (skip) skip.onclick = end;
+    card.querySelector("#tourNext").onclick = () => go(1);
+    last = ""; place(); card.querySelector("#tourTitle").focus({preventScroll: true});
+  };
+  const end = () => {
+    clearInterval(timer); removeEventListener("resize", place); removeEventListener("keydown", key);
+    box.remove(); wrap.inert = false; document.body.style.overflow = ""; tourStep = null; window.scrollTo(0, 0);
+    ls.set("totc.tour", false); ls.set("totc.tourSeen", true);
+  };
+  const go = d => { if (i + d >= TOUR.length) return end(); if (i + d < 0) return end(); i += d; show(); };
+  const key = e => { if (e.key === "Escape") end(); };
+  const timer = setInterval(place, 400); // the screen can still move: posters and fresh data come in
+  addEventListener("resize", place); addEventListener("keydown", key);
+  tourStep = {go, end};
+  show();
+}
+// after the welcome or in the demo: start once there is something to point at (an empty app has its own "Link Trakt" card)
+function tourWhenReady() {
+  if (!ls.get("totc.tour")) return;
+  const open = id => { const el = document.getElementById(id); return el && !el.hidden; };
+  if (!["welcome", "busyBar", "settings", "actSheet", "finSheet", "epSheet", "sw", "qr"].some(open) && tourRect(["#swBtn"])) return startTour();
+  setTimeout(tourWhenReady, 1000);
 }
 
 /* ---------- start ---------- */
 async function boot() {
   const set = $("#settings");
   if (set && !$("#appSettings")) { const div = document.createElement("div"); div.id = "appSettings"; const h = set.querySelector(".sethead") || set.querySelector("h2"); h ? h.after(div) : set.prepend(div); }
-  document.body.classList.add("app");
+  document.body.classList.add("app"); watchDialogs();
   I18N.translateStatic();
   renderAppSettings();
   if (!ls.get("totc.welcomed")) { welcome(); return; }
@@ -937,6 +1136,7 @@ async function boot() {
   // catch up when coming back to the app; refreshing only makes sense with Trakt linked and outside the demo (otherwise it just shows "Link Trakt first")
   const catchUp = async () => { if (pendingQ()) runSync(); if (DEMO() || !(await E.linked())) return;
     if (Date.now() - (ls.get("totc.refAt") || 0) > 20 * 3600e3) runRefresh(false); else if (NATIVE) runNotify(false); };
+  if (ls.get("totc.tour")) setTimeout(tourWhenReady, 1500);
   if (NATIVE) App.addListener("resume", catchUp);
   if (!NATIVE) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") catchUp(); }); // web version: like resume in the app
   demoBar();
@@ -949,6 +1149,7 @@ async function boot() {
     for (const [box, btn] of [["actSheet", "actClose"], ["finSheet", "finClose"], ["epSheet", "epClose"], ["sw", "swClose"], ["qr", "qClose"]])
       if (open(box)) { const b = document.getElementById(btn); if (b) b.click(); return; }
     if (document.getElementById("welcome")) return;
+    if (tourStep) { tourStep.go(-1); return; }
     if (open("settings")) { document.getElementById("setClose").click(); return; }
     const sel = document.querySelector('[role="tab"][aria-selected="true"]');
     if (sel && sel.id !== "t-tonight") { document.getElementById("t-tonight").click(); return; }

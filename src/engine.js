@@ -26,8 +26,10 @@
     "Videoland", "SkyShowtime", "Viaplay", "NPO Start"];
   const KW_STOP = new Set(["based on novel or book", "miniseries", "duringcreditsstinger", "woman director", "tv series"]);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const nowIso = () => new Date().toISOString();
   const day = d => d.toISOString().slice(0, 10);
+  const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); // the day on this phone, not in UTC
+  const localDay = (add = 0) => { const n = new Date(); return ymd(new Date(n.getFullYear(), n.getMonth(), n.getDate() + add)); }; // today (+ days)
+  const dayOf = at => { const d = new Date(at || NaN); return isNaN(d) ? "" : ymd(d); };
 
   function make(io) {
     /* io.http(method, url, headers, bodyObjOrString) -> {status, data, headers}
@@ -43,7 +45,7 @@
         const r = await io.http(opt.method || "GET", "https://api.trakt.tv" + path, headers, opt.body);
         if (r.status === 429) { await sleep(((+(r.headers && (r.headers["retry-after"] || r.headers["Retry-After"]))) || 2) * 1000 + 500); continue; }
         if (r.status === 404) return {data: null, headers: r.headers || {}};
-        if (r.status >= 500) { await sleep(1500); continue; }
+        if (r.status >= 500) { if (opt.once) break; await sleep(1500); continue; } // once: Trakt may have stored it already, so don't blindly send again
         if (r.status === 401 && headers.Authorization) { const e = new Error(tx("Please link Trakt again")); e.code = "relogin"; e.status = 401; throw e; }
         if (r.status >= 400) { const e = new Error(tx("Trakt error {code}", {code: r.status})); e.status = r.status; throw e; }
         return {data: r.data, headers: r.headers || {}};
@@ -105,14 +107,18 @@
       let t = await io.get("totc.token");
       if (!t) { const e = new Error(tx("Not linked to Trakt")); e.code = "no_token"; throw e; }
       const created0 = t.created_at || t.obtained_at || 0;
-      if (created0 + (t.expires_in || 0) - Date.now() / 1000 > 6 * 3600) return t;
+      const left = created0 + (t.expires_in || 0) - Date.now() / 1000;
+      if (left > 6 * 3600) return t;
       if (!refreshing) refreshing = refreshToken(t).finally(() => { refreshing = null; });
-      return refreshing;
+      try { return await refreshing; }
+      catch (e) { if (e.code !== "relogin" && left > 60) return t; throw e; } // Trakt unreachable or busy: the old token still works for now
     }
     async function refreshToken(t) {
       const r = await io.http("POST", "https://auth.trakt.tv/oauth/token", {"Content-Type": "application/json", "User-Agent": UA},
         {grant_type: "refresh_token", refresh_token: t.refresh_token, client_id: CLIENT_ID, redirect_uri: "urn:ietf:wg:oauth:2.0:oob"});
-      if (r.status >= 400 || !r.data || !r.data.access_token) { const e = new Error(tx("Please link Trakt again")); e.code = "relogin"; throw e; }
+      // 400/401: Trakt refuses this link. Anything else (busy, down, a hotel wifi page) passes: no code or status, so check-offs keep waiting
+      if (r.status !== 400 && r.status !== 401 && !(r.data && r.data.access_token)) throw new Error(tx("Can't reach Trakt"));
+      if (r.status >= 400) { const e = new Error(tx("Please link Trakt again")); e.code = "relogin"; throw e; }
       t = {...r.data, refresh_token: r.data.refresh_token || t.refresh_token, obtained_at: Math.floor(Date.now() / 1000)};
       await io.set("totc.token", t);
       return t;
@@ -123,6 +129,23 @@
       await io.set("totc.token", null); await io.set("totc.hist", null); await io.set("totc.histAt", null); await io.set("totc.mon", null); }
 
     /* ---------- check-offs + watchlist to Trakt ---------- */
+    /* check-offs handed to Trakt, kept on this phone: when the app closes or reloads before the answer, Trakt may have them already.
+       {id: moment of sending}; 0 = sending has ended. Older ones are looked up anyway (see push), so a day is long enough. */
+    const HOT = 20000; // sent less than 20 s ago and no answer: Trakt may still be working on it, so looking it up says nothing yet
+    async function markTried(ids, at) {
+      const old = (await io.get("totc.tried")) || {}, now = Date.now(), m = {};
+      for (const [k, v] of Object.entries(old)) if (now - (v.t || 0) < 864e5) m[k] = v;
+      for (const id of ids) m[id] = {t: now, at};
+      await io.set("totc.tried", m);
+    }
+    /* which of these check-offs are already in the Trakt history (same episode, same moment)? */
+    async function alreadySent(ticks) {
+      const at = ticks.map(t => t.at), iso = ms => encodeURIComponent(new Date(ms).toISOString());
+      const H = await traktPages(`/users/${USER}/history/episodes?nocache=${Date.now()}&start_at=${iso(Math.min(...at) - 2000)}&end_at=${iso(Math.max(...at) + 2000)}`, 250);
+      const seen = {};
+      for (const x of H) if (x.episode && x.show) { const k = `${x.show.ids.trakt}:${x.episode.season}:${x.episode.number}`; (seen[k] = seen[k] || []).push(Date.parse(x.watched_at)); }
+      return new Set(ticks.filter(t => (seen[`${t.sid}:${t.s}:${t.e}`] || []).some(ms => Math.abs(ms - t.at) <= 2000)).map(t => t.id));
+    }
     async function push(ticks, watch) {
       const out = {done: [], failed: {}, wdone: [], wfailed: {}};
       for (const op of ["add", "remove"]) {
@@ -135,6 +158,15 @@
           for (const w of sel) bad.has(+w.sid) ? out.wfailed[w.id] = tx("show not found on Trakt") : out.wdone.push(w.id);
         } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e; if (!e.status) { out.offline = true; continue; } for (const w of sel) out.wfailed[w.id] = e.message; }
       }
+      // sent before without an answer, or waiting for a while (maybe the partner's phone sent it): look first, so nothing ends up in Trakt twice
+      const tried = ((ticks || []).length && (await io.get("totc.tried"))) || {};
+      const hot = (ticks || []).filter(t => tried[t.id] && tried[t.id].at && Math.abs(Date.now() - tried[t.id].at) < HOT);
+      if (hot.length) { out.later = HOT; ticks = ticks.filter(t => !hot.includes(t)); }
+      const doubt = (ticks || []).filter(t => tried[t.id] || Date.now() - t.at > 30000);
+      if (doubt.length) {
+        try { const there = await alreadySent(doubt); out.done.push(...there); ticks = ticks.filter(t => !there.has(t.id)); }
+        catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e; if (!e.status) { out.offline = true; ticks = ticks.filter(t => !doubt.includes(t)); } }
+      }
       if (ticks && ticks.length) {
         const shows = {};
         for (const t of ticks) {
@@ -142,13 +174,23 @@
           (s[t.s] = s[t.s] || []).push({number: +t.e, watched_at: new Date(t.at).toISOString()});
         }
         const body = {shows: Object.entries(shows).map(([sid, ss]) => ({ids: {trakt: +sid}, seasons: Object.entries(ss).map(([n, eps]) => ({number: +n, episodes: eps}))}))};
+        const ids = ticks.map(t => t.id);
+        await markTried(ids, Date.now());
         try {
-          const {data} = await trakt("/sync/history", {method: "POST", auth: true, body});
-          const bad = new Set(((data && data.not_found && data.not_found.shows) || []).map(s => s.ids && s.ids.trakt));
-          for (const t of ticks) bad.has(+t.sid) ? out.failed[t.id] = tx("show not found on Trakt") : out.done.push(t.id);
+          const {data} = await trakt("/sync/history", {method: "POST", auth: true, body, once: true});
+          const bad = new Set(((data && data.not_found && data.not_found.shows) || []).filter(s => !(s.seasons || []).length).map(s => s.ids && s.ids.trakt));
+          // fewer episodes added than sent: look which ones are really there, so a missing one isn't called sent
+          const added = data && data.added && data.added.episodes; let there = null;
+          if (typeof added === "number" && added < ticks.filter(t => !bad.has(+t.sid)).length) { try { there = await alreadySent(ticks); } catch (e) { console.warn("check", e); } }
+          for (const t of ticks) {
+            if (bad.has(+t.sid)) out.failed[t.id] = tx("show not found on Trakt");
+            else if (there && !there.has(t.id)) out.failed[t.id] = tx("episode not found on Trakt");
+            else out.done.push(t.id);
+          }
         } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e;
           if (!e.status) out.offline = true; // no connection or Trakt down: keep them waiting, the next sync tries again
           else for (const t of ticks) out.failed[t.id] = e.message; }
+        finally { await markTried(ids, 0); }
       }
       return out;
     }
@@ -158,7 +200,7 @@
     function wrow(x) {
       const s = x.show;
       return [s.ids.trakt, s.ids.slug, s.title, s.year, (s.genres || []).join("|"), s.network || "", s.country || "",
-        Math.round((s.rating || 0) * 10) / 10, s.votes || 0, stat(s.status), s.aired_episodes || 0, x.plays || 0, (x.last_watched_at || "").slice(0, 10)];
+        Math.round((s.rating || 0) * 10) / 10, s.votes || 0, stat(s.status), s.aired_episodes || 0, x.plays || 0, dayOf(x.last_watched_at)];
     }
     function candFrom(y, links) {
       return {id: y.ids.trakt, slug: y.ids.slug, title: y.title, year: y.year, tm: y.ids.tmdb || null, genres: (y.genres || []).join("|"),
@@ -290,14 +332,13 @@
       D.c = [...cidx.values()];
       const rw = D.rw = D.rw || {};
       for (const k in rel) { const links = rel[k].filter(([y]) => wids.has(y) && y !== +k).map(([y, i]) => `${y}:${i}`); if (links.length) rw[k] = links.join(","); }
-      // 4. episode history (everything the first time, then only what's new)
+      // 4. episode history: always everything. Asking only for what's new misses episodes added with an earlier date
+      //    (Netflix import, check-offs sent later) and episodes removed on Trakt.
       progress(tx("Updating watch history…"));
-      let hist = (await io.get("totc.hist")) || null; const histAt = await io.get("totc.histAt");
-      const since = hist && histAt ? histAt : null;
-      if (!hist) hist = {};
-      const startedAt = nowIso();
-      const H = await traktPages(`/users/${USER}/history/episodes?nocache=${Date.now()}` + (since ? `&start_at=${encodeURIComponent(since)}` : ""), 250);
-      const touched = new Set();
+      const oldHist = (await io.get("totc.hist")) || {}, hist = {};
+      const histMs = Date.now(); // check-offs sent after this moment are not in H yet
+      const H = await traktPages(`/users/${USER}/history/episodes?nocache=${histMs}`, 250);
+      if (!H.length && rows.length && Object.keys(oldHist).length) throw new Error(tx("Can't reach Trakt")); // watched shows but no history at all: don't wipe the progress
       for (const x of H) {
         const sid = x.show.ids.trakt, e = x.episode; if (!e || !e.season) continue;
         const a = hist[sid] = hist[sid] || {eps: [], far: [0, 0], at: ""};
@@ -305,21 +346,18 @@
         if (!a.eps.includes(key)) a.eps.push(key);
         if (e.season > a.far[0] || (e.season === a.far[0] && e.number > a.far[1])) a.far = [e.season, e.number];
         if ((x.watched_at || "") > a.at) a.at = x.watched_at;
-        touched.add(sid);
       }
-      await io.set("totc.hist", hist); await io.set("totc.histAt", startedAt);
-      // watch time per month: {"YYYY-MM": {sid: episodes}}; the whole history the first time
-      let mon = await io.get("totc.mon"); let HM = H;
-      if (!mon || !mon.m) { mon = {m: {}, ids: []}; if (since) { progress(tx("Building watch stats…")); HM = await traktPages(`/users/${USER}/history/episodes?nocache=${Date.now()}`, 250); } }
-      const seenIds = new Set(mon.ids);
-      for (const x of HM) {
+      const touched = new Set(Object.keys(hist).map(Number).filter(sid => { const a = hist[sid], b = oldHist[sid]; return !b || b.at !== a.at || b.eps.length !== a.eps.length; }));
+      await io.set("totc.hist", hist); await io.set("totc.histAt", null); await io.set("totc.mon", null); // the last two: left over from older versions
+      // watch time per month: {"YYYY-MM": {sid: episodes}}
+      const mon = {m: {}}, seenIds = new Set(); // ids: a play can show up on two pages when something is added in between
+      for (const x of H) {
         if (!x.episode || !x.episode.season || !x.watched_at || seenIds.has(x.id)) continue;
-        seenIds.add(x.id); mon.ids.push(x.id);
+        seenIds.add(x.id);
         const k = x.watched_at.slice(0, 7), sid = String(x.show.ids.trakt);
         const b = mon.m[k] = mon.m[k] || {}; b[sid] = (b[sid] || 0) + 1;
       }
-      mon.ids = mon.ids.slice(-1500);
-      await io.set("totc.mon", mon); D.mon = mon.m;
+      D.mon = mon.m;
       // 5. TMDB for watched shows: seasons/last episode (running or newly watched), everything on a full refresh
       // watchlist shows that are still running: refreshed too, so premiere dates and services stay current (max 80)
       const wlRun = D.c.filter(c => c[14] === 1 && !take.some(p => p.id === c[0]) && !["Ended", "Canceled"].includes((m[String(c[0])] || {}).st)).map(c => c[0]).slice(0, 80);
@@ -347,9 +385,9 @@
       for (const x of rows) {
         const sid = x[0], a = hist[sid]; if (!a) continue;
         const e = m[String(sid)] || {};
-        ep[String(sid)] = [a.eps.length, a.far[0], a.far[1], epsLeft(e, a.far), (a.at || "").slice(0, 10)];
+        ep[String(sid)] = [a.eps.length, a.far[0], a.far[1], epsLeft(e, a.far), dayOf(a.at)];
       }
-      D.ep = ep; D.epAt = day(new Date()); D.epAtMs = Date.now();
+      D.ep = ep; D.epAt = day(new Date()); D.epAtMs = histMs;
       D.gen = day(new Date()); if (opt.full) D.mAt = day(new Date());
       return summary;
     }
@@ -371,7 +409,7 @@
        otherwise (US network): the day after. */
     async function planUpcoming(D, days = 35) {
       const m = D.m || {}, ep = D.ep || {};
-      const now = new Date(); const td = day(now); const end = day(new Date(now.getTime() + days * 864e5));
+      const now = new Date(), td = localDay(), end = localDay(days);
       const plan = {};
       for (const w of D.w) {
         const sid = w[0], e = m[String(sid)] || {}, x = ep[String(sid)];
@@ -432,7 +470,7 @@
     /* ---------- daily check for new episodes ---------- */
     async function notifyCheck(D, old) {
       const m = D.m || {}, ep = D.ep || {};
-      const today = new Date(); const td = day(today); const yd = day(new Date(today.getTime() - 864e5));
+      const today = new Date(), td = localDay(), yd = localDay(-1);
       const seen = new Set((old && old.told) || []);
       const items = {}, fresh = [];
       for (const w of D.w) {
@@ -550,8 +588,7 @@
         const key = nrm(p.show); const g = groups.get(key) || {name: p.show, rows: []}; g.rows.push({season: p.season, ep: p.ep, at: at.toISOString()}); groups.set(key, g);
       }
       const have = new Set();
-      try { const {data} = await trakt("/users/me/watched/shows", {auth: true});
-        for (const w of data || []) for (const se of w.seasons || []) for (const e of se.episodes || []) have.add(`${w.show.ids.trakt}:${se.number}:${e.number}`); } catch (e) {}
+      for (const x of await traktPages(`/users/${USER}/history/episodes?nocache=${Date.now()}`, 250)) if (x.episode && x.show) have.add(`${x.show.ids.trakt}:${x.episode.season}:${x.episode.number}`); // no answer: stop here, or everything would go in twice
       const shows = [], notFound = []; let n = 0, already = 0, fails = 0;
       for (const g of [...groups.values()].slice(0, 400)) {
         progress(tx("Matching {show} ({i} of {n})", {show: g.name, i: ++n, n: Math.min(groups.size, 400)}));
@@ -587,7 +624,7 @@
         const by = new Map();
         for (const [id, e] of items.slice(i, i + 300)) { const sh = by.get(id) || {ids: {trakt: id}, seasons: {}}; (sh.seasons[e.s] = sh.seasons[e.s] || []).push({number: e.e, watched_at: e.at}); by.set(id, sh); }
         const shows = [...by.values()].map(x => ({ids: x.ids, seasons: Object.entries(x.seasons).map(([n, eps]) => ({number: +n, episodes: eps}))}));
-        const {data} = await trakt("/sync/history", {method: "POST", auth: true, body: {shows}});
+        const {data} = await trakt("/sync/history", {method: "POST", auth: true, body: {shows}, once: true});
         added += (data && data.added && data.added.episodes) || 0;
         await sleep(1100);
       }

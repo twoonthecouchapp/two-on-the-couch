@@ -5,7 +5,7 @@
 Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) account and turns it into one simple evening screen:
 
 - **Keep watching**: every show you're in the middle of, with the next episode one tap away. Check it off and it goes straight to Trakt.
-- **Our pick for tonight**: one recommendation for the two of you (or for one of you), with a reason why, the streaming service, a trailer and the expected score for each of you.
+- **Tonight's pick**: one recommendation for the two of you (or for one of you), with a reason why, the streaming service, a trailer and the expected score for each of you.
 - **Pick together**: both swipe yes or no through a short stack of recommendations. Both say yes, it's a match.
 - **Coming up**: when the shows you follow come back, and a notification at 17:30 on days a new episode is out (also with the app closed).
 - **Us**: rate the shows you watched (0 to 4, each of you), see where you agree and disagree, your watch time per month, and how well the app predicts your taste.
@@ -22,7 +22,7 @@ Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) a
 
 ## Install
 
-Download the latest APK from [Releases](../../releases) and open it on your Android phone (allow installing from your browser when asked). The app tells you when there's a new version.
+**Get it on Google Play:** https://play.google.com/store/apps/details?id=io.github.twoonthecouch
 
 **iPhone or computer?** Use the web version: [two-on-the-couch.twoonthecouch-app.workers.dev](https://two-on-the-couch.twoonthecouch-app.workers.dev). On an iPhone, open it in Safari, tap Share and then *Add to Home Screen*. It works with the same couch as the Android app, so one of you can use Android and the other an iPhone.
 

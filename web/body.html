@@ -60,7 +60,7 @@
     <div class="sechead"><h2>Keep watching</h2><span class="small muted" id="contCount"></span></div>
     <div id="contWrap"><div class="rail" id="contList"></div><p class="soon" id="soon"></p><button class="linkbtn" type="button" id="pausedBtn" hidden></button><div class="rail" id="pausedList" hidden></div></div>
 
-    <div class="sechead"><h2>Our pick for tonight</h2></div>
+    <div class="sechead"><h2>Tonight's pick</h2></div>
     <div id="heroWrap"></div>
     <div class="sechead" id="altHead"><h2 style="font-size:1.0625rem">Or maybe</h2><button class="btn ghost" id="tMore" type="button">Other picks</button></div>
     <div class="alts" id="alts"></div>
@@ -85,17 +85,17 @@
 
     <details class="panel fold" id="svcPanel" open hidden><summary><h2>Your services</h2></summary><div id="svcCard"></div></details>
 
-    <div class="sechead taste-head"><h2>Your taste</h2></div>
+    <div class="sechead taste-head" data-taste><h2>Your taste</h2></div>
     <details class="panel fold" id="statPanel" open hidden><summary><h2>Watch time</h2></summary><div class="kpis" id="statKpis"></div>
       <div class="mchart" id="mChart" role="group" aria-label="Hours watched per month, last 12 months"></div><div class="mlabels" id="mLabels" aria-hidden="true"></div>
       <p class="small" id="mNote" aria-live="polite"></p>
       <div class="cards2"><div><h3 class="h3s">Most watched this year</h3><ul class="mini" id="topYear"></ul></div><div><h3 class="h3s">Genres by watch time this year</h3><ul class="mini" id="genTime"></ul></div></div>
       <p class="small muted">Estimate: episodes × usual runtime. Rewatches count.</p></details>
-    <details class="panel fold" open><summary><h2>How well do you match?</h2></summary><div class="kpis" id="kpis"></div><p class="empty" id="kpiNote"></p></details>
-    <details class="panel fold"><summary><h2>Both fans</h2></summary><ul class="mini" id="bothFan"></ul></details>
-    <details class="panel fold"><summary><h2>Agree to disagree</h2></summary><ul class="mini" id="disagree"></ul></details>
-    <details class="panel fold"><summary><h2>Score per genre</h2></summary><div class="gen" id="genres"></div></details>
-    <details class="panel fold"><summary><h2>How good are the predictions?</h2></summary><div class="acc" id="acc"></div></details>
+    <details class="panel fold" data-taste open><summary><h2>How well do you match?</h2></summary><div class="kpis" id="kpis"></div><p class="empty" id="kpiNote"></p></details>
+    <details class="panel fold" data-taste><summary><h2>Both fans</h2></summary><ul class="mini" id="bothFan"></ul></details>
+    <details class="panel fold" data-taste><summary><h2>Agree to disagree</h2></summary><ul class="mini" id="disagree"></ul></details>
+    <details class="panel fold" data-taste><summary><h2>Score per genre</h2></summary><div class="gen" id="genres"></div></details>
+    <details class="panel fold" data-taste><summary><h2>How good are the predictions?</h2></summary><div class="acc" id="acc"></div></details>
   </section>
 
   <section role="tabpanel" id="recs" aria-labelledby="t-recs" hidden>
@@ -133,6 +133,7 @@
     <div class="sheet-head"><h3 id="epTitle">Episodes</h3><button class="btn ghost" type="button" id="epClose">Close</button></div>
     <div class="eprecap" id="epRecap" hidden></div>
     <p class="small muted" id="epHelp">Tap the last episode you watched. Everything before it is checked off too and sent to Trakt.</p>
+    <a class="linkbtn" id="epTrakt" target="_blank" rel="noopener">Open on Trakt</a>
     <div class="seg epseasons" id="epSeasons" role="group" aria-label="Season"></div>
     <div class="eplist" id="epList"><p class="small muted">Loading…</p></div>
   </div>
