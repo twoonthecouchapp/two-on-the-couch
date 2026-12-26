@@ -77,6 +77,7 @@ shutil.copytree(os.path.join(WEB, "fonts"), os.path.join(WWW, "fonts"), ignore=s
 open(os.path.join(WWW, "help.html"), "w", encoding="utf-8").write(help_html)
 if WEBAPP:
     shutil.copytree(os.path.join(WEB, "pwa"), os.path.join(WWW, "pwa"))
+    shutil.copy(os.path.join(WEB, "join.html"), WWW)  # behind an invite link: /join#CODE
     json.dump({"name": "Two on the Couch", "short_name": "Couch", "start_url": ".", "scope": ".", "display": "standalone",
                "background_color": "#0E1016", "theme_color": "#0E1016",
                "icons": [{"src": "pwa/icon-192.png", "sizes": "192x192", "type": "image/png"},

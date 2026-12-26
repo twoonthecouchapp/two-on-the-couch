@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>Two on the Couch</title><meta property="og:title" content="Two on the Couch"><meta property="og:description" content="Pick what to watch, together">
+<link rel="icon" href="/icons/standaard.png">
+<!-- Behind an invite link (/join#CODE): opens the app with the couch code filled in. The code sits behind the #, so it is never sent to a server. -->
+<style>
+body{margin:0;background:#0E1016;color:#ECE8E0;font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:430px;margin:0 auto;padding:36px 22px 48px;text-align:center}
+img{border-radius:20px}h1{font-size:1.6rem;line-height:1.25;margin:.8em 0 .3em}p{margin:.6em 0}
+.code{font:800 1.9rem ui-monospace,monospace;letter-spacing:.1em;color:#F0B35B;margin:.5em 0}
+.b{display:block;width:100%;box-sizing:border-box;margin:12px 0;padding:15px 16px;border-radius:14px;border:1px solid #6d7382;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.b.p{background:#E8A33D;border-color:#E8A33D;color:#17130A}.b:focus-visible{outline:3px solid #7CC7FF;outline-offset:2px}
+.m{font-size:.94rem;color:#B9B6AF}[hidden]{display:none!important}
+@media (prefers-color-scheme:light){body{background:#FAF7F2;color:#1B1D22}.code{color:#8A4F10}.m{color:#5A5C63}.b{border-color:#85807a}}
+</style></head><body><main>
+<img src="/icons/standaard.png" alt="" width="84" height="84">
+<h1 id="t"></h1><p id="lead"></p>
+<div id="ok" hidden><p class="code" id="code"></p>
+<a class="b p" id="open" hidden></a><a class="b" id="play" hidden href="https://play.google.com/store/apps/details?id=io.github.twoonthecouch"></a>
+<a class="b" id="web"></a><button class="b" type="button" id="copy"></button><p class="m" id="note" role="status"></p></div>
+<p id="bad" hidden><a class="b p" id="home" href="/"></a></p>
+</main><script>
+(function(){
+var L={en:{t:"You're invited to the couch",lead:"Your couch code is ready. Only join a couch of someone you know.",open:"Open in the app",play:"Get the app on Google Play",web:"Continue in the browser",copy:"Copy code",copied:"Copied.",
+ andr:"Don't have the app yet? Install it first, then come back to this page or tap the link again.",ios:"Is the app already on your home screen? Open it there and enter this code under Settings → Your couch.",
+ badt:"This link isn't complete",badl:"Ask your partner to share the couch code again.",home:"Open Two on the Couch"},
+nl:{t:"Je bent uitgenodigd op de bank",lead:"Jullie bankcode staat klaar. Doe alleen mee met iemand die je kent.",open:"Openen in de app",play:"Download de app in Google Play",web:"Verder in de browser",copy:"Code kopiëren",copied:"Gekopieerd.",
+ andr:"Heb je de app nog niet? Installeer hem eerst en kom dan terug naar deze pagina, of tik nog een keer op de link.",ios:"Staat de app al op je beginscherm? Open hem daar en vul deze code in bij Instellingen → Jullie bank.",
+ badt:"Deze link is niet compleet",badl:"Vraag je partner om de bankcode opnieuw te delen.",home:"Two on the Couch openen"}};
+var lang="";try{lang=JSON.parse(localStorage.getItem("totc.lang")||'""')}catch(e){}
+lang=(lang||navigator.language||"en").slice(0,2)==="nl"?"nl":"en";var x=L[lang],$=function(i){return document.getElementById(i)};
+document.documentElement.lang=lang;
+function show(){
+ var c=location.hash.slice(1).toUpperCase().replace(/-/g,""),good=/^[A-HJ-NP-Z2-9]{8}$/.test(c),android=/Android/i.test(navigator.userAgent);
+ $("t").textContent=good?x.t:x.badt;$("lead").textContent=good?x.lead:x.badl;$("ok").hidden=!good;$("bad").hidden=good;$("home").textContent=x.home;
+ if(!good)return;
+ var f=c.slice(0,4)+"-"+c.slice(4);$("code").textContent=f;
+ $("open").hidden=$("play").hidden=!android;$("open").textContent=x.open;$("play").textContent=x.play;
+ // package: only our own app gets the code
+ $("open").href="intent://join/"+c+"#Intent;scheme=twoonthecouch;package=io.github.twoonthecouch;S.browser_fallback_url="+encodeURIComponent($("play").href)+";end";
+ $("web").textContent=x.web;$("web").href="/#join="+c;if(!android)$("web").classList.add("p");
+ $("copy").textContent=x.copy;$("note").textContent=android?x.andr:x.ios;
+ $("copy").onclick=function(){navigator.clipboard.writeText(f).then(function(){$("copy").textContent=x.copied})["catch"](function(){})};
+}
+window.addEventListener("hashchange",show);show();
+})();
+</script></body></html>
