@@ -82,7 +82,7 @@
 
     /* ---------- Trakt-koppeling ---------- */
     async function deviceCode() {
-      const r = await io.http("POST", "https://api.trakt.tv/oauth/device/code", {"Content-Type": "application/json", "User-Agent": UA}, {client_id: CLIENT_ID});
+      const r = await io.http("POST", "https://auth.trakt.tv/oauth/device/code", {"Content-Type": "application/json", "User-Agent": UA}, {client_id: CLIENT_ID});
       if (r.status >= 400) throw new Error(tx("Trakt error {code}", {code: r.status}));
       return r.data; // {device_code, user_code, verification_url, expires_in, interval}
     }
@@ -92,7 +92,7 @@
         await sleep((dc.interval || 5) * 1000);
         let r;
         try {
-          r = await io.http("POST", "https://api.trakt.tv/oauth/device/token", {"Content-Type": "application/json", "User-Agent": UA},
+          r = await io.http("POST", "https://auth.trakt.tv/oauth/device/token", {"Content-Type": "application/json", "User-Agent": UA},
             {code: dc.device_code, client_id: CLIENT_ID});
         } catch (e) { continue; } // offline or blocked while the app sits in the background: keep waiting
         if (!r) continue;
@@ -156,7 +156,7 @@
             body: {shows: sel.map(w => ({ids: {trakt: +w.sid}}))}});
           const bad = new Set(((data && data.not_found && data.not_found.shows) || []).map(s => s.ids && s.ids.trakt));
           for (const w of sel) bad.has(+w.sid) ? out.wfailed[w.id] = tx("show not found on Trakt") : out.wdone.push(w.id);
-        } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e; if (!e.status) { out.offline = true; continue; } for (const w of sel) out.wfailed[w.id] = e.message; }
+        } catch (e) { if (e.code === "relogin" || e.code === "no_token") throw e; if (!e.status) { out.offline = true; continue; } for (const w of sel) out.wfailed[w.id] = e.status === 420 ? tx("your Trakt watchlist is full") : e.message; }
       }
       // sent before without an answer, or waiting for a while (maybe the partner's phone sent it): look first, so nothing ends up in Trakt twice
       const tried = ((ticks || []).length && (await io.get("totc.tried"))) || {};
@@ -302,10 +302,12 @@
         (data || []).forEach((y, i) => { rel[sid].push([y.ids.trakt, i]); addPend(y, `${sid}:${i}`); });
       }
       D.rx = [...rx].sort((a, b) => a - b);
-      const wl = (await trakt(`/users/${USER}/watchlist/shows?extended=full&limit=500&nocache=${Date.now()}`)).data || [];
+      const wl = await traktPages(`/users/${USER}/watchlist/shows?extended=full&nocache=${Date.now()}`, 250); // Trakt gives at most 250 at a time
       const wlIds = new Set(wl.map(x => x.show.ids.trakt));
-      const must = [];
+      let must = [];
       for (const x of wl) { const y = x.show; if (!wids.has(y.ids.trakt) && !cidx.has(y.ids.trakt) && !pend.has(y.ids.trakt)) must.push(candFrom(y, [])); }
+      // a very long watchlist (Trakt VIP) comes in over a few refreshes, up to 1000 shows: each one is looked up at TMDB and kept on the phone
+      must = must.slice(0, Math.min(250, Math.max(0, 1000 - [...cidx.keys()].filter(id => wlIds.has(id)).length)));
       for (const path of ["/shows/trending?extended=full&limit=60", "/shows/popular?extended=full&limit=60"]) {
         const {data} = await trakt(path);
         for (let y of data || []) { y = y.show || y; if ((y.votes || 0) >= 1500 && !pend.has(y.ids.trakt)) addPend(y, null); }

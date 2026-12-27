@@ -70,7 +70,7 @@ def check(pg, where):
         if (el.closest('[hidden]')) continue; const b = el.getBoundingClientRect(); if (!b.width || !b.height) continue;
         if (el.closest('.rail,.swmatch,.epseasons,.seg,.chips,.tabs,.mchart')) continue;
         if (b.right > W + 1 && !['IMG'].includes(el.tagName)) out.push('wider than screen: ' + el.tagName + '#' + el.id + '.' + el.className + ' ' + Math.round(b.right));
-        if ((el.scrollHeight > el.clientHeight + 2) && cs.overflowY !== 'auto' && cs.overflowY !== 'scroll' && el.clientHeight > 0 && !/clamp|one|tt|desc/.test(el.className) && cs.overflowY === 'hidden') out.push('clipped (height): ' + el.tagName + '#' + el.id + '.' + el.className + ' ' + el.clientHeight + '/' + el.scrollHeight);
+        if (!(el.clientHeight <= 1 && cs.clipPath === 'inset(50%)') /* there for screen readers only */ && (el.scrollHeight > el.clientHeight + 2) && cs.overflowY !== 'auto' && cs.overflowY !== 'scroll' && el.clientHeight > 0 && !/clamp|one|tt|desc/.test(el.className) && cs.overflowY === 'hidden') out.push('clipped (height): ' + el.tagName + '#' + el.id + '.' + el.className + ' ' + el.clientHeight + '/' + el.scrollHeight);
       } return out.slice(0, 12); }""")
     for x in r: problems.append(f"[{where}] {x}")
 with sync_playwright() as p:

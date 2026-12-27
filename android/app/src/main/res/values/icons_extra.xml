@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icbg_blauw">#1F4E9E</color>
+    <color name="icbg_paars">#5B2A86</color>
+    <color name="icbg_roze">#F48FB4</color>
+    <color name="icbg_retro">#E9D8B4</color>
+    <color name="icbg_popcorn">#7C1220</color>
+    <color name="icbg_hart">#2A0F1D</color>
+    <color name="icbg_klapper">#1B1E27</color>
+</resources>

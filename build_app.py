@@ -21,6 +21,8 @@ if WEBAPP:  # web version (iPhone & browsers): the TMDB key stays on the server,
 if os.environ.get("TOTC_STORE") == "play": cfg["store"] = "play"  # Google Play build
 if os.environ.get("TOTC_EMULATOR"): cfg.setdefault("firebase", {})["emulator"] = True  # tests only
 dicts = {os.path.basename(f)[:-5]: json.load(open(f)) for f in glob.glob(os.path.join(ROOT, "i18n", "??.json"))}
+for _l, _d in dicts.items():  # the name stays the same in every language: fixed text on the page is translated by its English words
+    if _d.get("Couch") or "Two on the Couch" not in _d.get("Two on the Couch", "Two on the Couch"): raise SystemExit(f"i18n/{_l}.json translates the name of the app")
 import sys; sys.path.insert(0, WEB); import helpmd
 HELP = helpmd.build(os.path.join(WEB, "help"))  # help & FAQ per language, from web/help/<lang>.md
 boot = "window.TOTC_CONFIG=" + json.dumps(cfg) + ";window.TOTC_DICTS=" + json.dumps(dicts, ensure_ascii=False) + ";window.TOTC_HELP=" + json.dumps(HELP, ensure_ascii=False) + ";\n" + rd(WEB, "i18n.js")

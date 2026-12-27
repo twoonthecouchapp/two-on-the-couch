@@ -377,6 +377,7 @@ function posterUrl(id){if(HP.has(id))return "p/"+id+".webp";const m=META[id]||{}
 function poster(s,w,h){const u=posterUrl(s.id);return u?'<img class="poster" src="'+u+'" alt="" width="'+w+'" height="'+h+'" style="width:'+w+'px;height:'+h+'px" loading="lazy" decoding="async">':'';}
 function renderNames(){
   for(const [sel,p] of [["#nameA","a"],["#nameB","b"],["#fwA","a"],["#fwB","b"],["#twA","a"],["#twB","b"],["#qmA","a"],["#qmB","b"]]){const el=$(sel);if(el)el.textContent=S.names[p];}
+  const i=initials();$("#iniA").textContent=i.a;$("#iniB").textContent=i.b;
 }
 function renderHead(){
   for(const p of["a","b"]){const n=W.filter(s=>s.id in S.r[p]).length;$("#stat"+p.toUpperCase()).textContent=n+"/"+W.length;}
@@ -398,7 +399,14 @@ function picker(p,s){
   h+='<button type="button" class="ns" data-p="'+p+'" data-id="'+s.id+'" data-v="-1" aria-pressed="'+(v===-1)+'">'+tx("Didn't watch")+'</button></div></div>';
   return h;
 }
-function spill(p,v){if(v===undefined)return '<span class="spill '+p+'">–</span>';if(v===-1)return '<span class="spill ns '+p+'">'+tx("n/w")+'</span>';return '<span class="spill set '+p+'">'+v+'</span>';}
+/* whose score is it: the first letter of the name, so it doesn't depend on colour. More letters when both start the same; 1 and 2 without names */
+function initials(){const nm=p=>{const n=(S.names[p]||"").trim();return n===tx(p==="a"?"Partner 1":"Partner 2")?"":n},a=Array.from(nm("a")),b=Array.from(nm("b"));
+  if(!a.length||!b.length)return {a:a.length?a[0].toUpperCase():"1",b:b.length?b[0].toUpperCase():"2"};
+  const cut=(x,n)=>x[0].toUpperCase()+x.slice(1,n).join("").toLowerCase();
+  for(let n=1;n<4;n++)if(cut(a,n)!==cut(b,n))return {a:cut(a,n),b:cut(b,n)};
+  return {a:a[0].toUpperCase()+"1",b:b[0].toUpperCase()+"2"};}
+function who(p){return '<small class="ini" aria-hidden="true">'+esc(initials()[p])+'</small><span class="onlysr">'+esc(S.names[p])+': </span>';}
+function spill(p,v){return '<span class="spill '+(v===undefined?"":v===-1?"ns ":"set ")+p+'">'+who(p)+(v===undefined?"–":v===-1?tx("n/w"):v)+'</span>';}
 const OPEN=new Set();
 /* no watched shows yet (Trakt not linked or still empty): explain instead of "Loading shows…" forever */
 /* linked or not, known after start; an empty Trakt needs other advice than "link Trakt" */
@@ -426,7 +434,7 @@ function renderRate(){
   const el=$("#rateList");
   if(!total){el.innerHTML='<div class="empty-card">'+(UI.filter==="todo"?"<strong>"+tx("All rated.")+"</strong> "+tx("Check Tonight for what to watch next."):UI.filter==="diff"?tx("No shows with a big difference yet."):tx("No show found."))+'</div>';}
   else el.innerHTML=list.map(s=>{const st=statusOf(s);const open=OPEN.has(s.id);
-    return '<div class="rrow"><button class="rr" type="button" data-open="'+s.id+'" aria-expanded="'+open+'">'+poster(s,40,60)+'<span class="info"><h3>'+esc(s.t)+'</h3><span class="stt '+(st.cls||"")+'">'+esc(st.l)+'</span></span><span class="pills" aria-label="'+esc(tx("Scores"))+'">'+spill("a",S.r.a[s.id])+spill("b",S.r.b[s.id])+'</span></button>'+
+    return '<div class="rrow"><button class="rr" type="button" data-open="'+s.id+'" aria-expanded="'+open+'">'+poster(s,40,60)+'<span class="info"><h3>'+esc(s.t)+'</h3><span class="stt '+(st.cls||"")+'">'+esc(st.l)+'</span></span><span class="pills">'+spill("a",S.r.a[s.id])+spill("b",S.r.b[s.id])+'</span></button>'+
       (open?'<div class="rexp"><div class="meta">'+[s.y,esc(s.n),runtime(s.id)?runtime(s.id)+" min":"",s.lw?tx("last watched {date}",{date:dateNL(s.lw)}):""].filter(Boolean).join(" · ")+'</div>'+picker("a",s)+picker("b",s)+'</div>':'')+'</div>';}).join("");
   $("#rateMore").hidden=total<=UI.rateN;
 }
@@ -587,7 +595,7 @@ function renderTaste(){
   const aa=avg("a"),ab=avg("b");
   $("#kpis").innerHTML='<div class="kpi"><b class="num">'+both.length+'</b><span>'+tx("rated by both")+'</span></div>'+
     '<div class="kpi"><b class="num">'+(both.length?Math.round(agree/both.length*100)+"%":"–")+'</b><span>'+tx("agree (max. 1 point apart)")+'</span></div>'+
-    '<div class="kpi"><b class="num pair"><span class="pa">'+(aa===null?"–":fmt1(aa))+'</span> · <span class="pb">'+(ab===null?"–":fmt1(ab))+'</span></b><span>'+tx("average score")+'</span></div>';
+    '<div class="kpi"><b class="num pair"><span class="pa">'+who("a")+(aa===null?"–":fmt1(aa))+'</span> · <span class="pb">'+who("b")+(ab===null?"–":fmt1(ab))+'</span></b><span>'+tx("average score")+'</span></div>';
   $("#kpiNote").textContent=both.length<5?tx("Rate a few shows together to see something meaningful here."):"";
   getRec();
   let acc="";
@@ -596,7 +604,7 @@ function renderTaste(){
     let dots='<span class="dots15 '+p+'" aria-hidden="true">';for(let i=0;i<15;i++)dots+='<i class="'+(i<t.hit?"on":"")+'"></i>';dots+='</span>';
     acc+='<div class="accrow"><span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>'+esc(nm[p])+'</b>'+dots+'<b class="num">'+tx("{n}/15 right",{n:t.hit})+'</b></span></div>';}
   $("#acc").innerHTML=acc+'<p class="small muted">'+tx("Of the 15 shows the app rates highest, how many actually got a 3 or 4. Guessing would give about {n}.",{n:Math.round(((MD&&MD.tuned.a&&MD.tuned.a.base)||0.4)*15)})+'</p>';
-  const pairLi=s=>'<li><span>'+esc(s.t)+'</span><span class="pair num"><span class="pa">'+S.r.a[s.id]+'</span> · <span class="pb">'+S.r.b[s.id]+'</span></span></li>';
+  const pairLi=s=>'<li><span>'+esc(s.t)+'</span><span class="pair num"><span class="pa">'+who("a")+S.r.a[s.id]+'</span> · <span class="pb">'+who("b")+S.r.b[s.id]+'</span></span></li>';
   const fans=both.filter(s=>S.r.a[s.id]>=3&&S.r.b[s.id]>=3).sort((x,y)=>(S.r.b[y.id]+S.r.a[y.id])-(S.r.b[x.id]+S.r.a[x.id])).slice(0,8);
   $("#bothFan").innerHTML=fans.length?fans.map(pairLi).join(""):'<li class="empty">'+tx("No shows you both gave a 3 or 4 yet.")+'</li>';
   const dis=both.filter(s=>Math.abs(S.r.a[s.id]-S.r.b[s.id])>=2).sort((x,y)=>Math.abs(S.r.a[y.id]-S.r.b[y.id])-Math.abs(S.r.a[x.id]-S.r.b[x.id])).slice(0,8);
@@ -605,7 +613,7 @@ function renderTaste(){
   for(const s of W)for(const gg of s.g){for(const p of["a","b"]){const v=S.r[p][s.id];if(v>=0){g[gg]=g[gg]||{a:[],b:[]};g[gg][p].push(v);}}}
   const rows=Object.entries(g).filter(([k,v])=>v.a.length+v.b.length>=3).map(([k,v])=>({k,a:v.a.length?v.a.reduce((x,y)=>x+y,0)/v.a.length:null,b:v.b.length?v.b.reduce((x,y)=>x+y,0)/v.b.length:null,na:v.a.length,nb:v.b.length}))
     .sort((x,y)=>((y.a??0)+(y.b??0))-((x.a??0)+(x.b??0))).slice(0,12);
-  const bar=(cls,v)=>'<div class="gbar '+cls+'"><div class="track"><i style="width:'+(v===null?0:v/4*100)+'%"></i></div><em class="num">'+(v===null?"–":fmt1(v))+'</em></div>';
+  const bar=(cls,v)=>'<div class="gbar '+cls+'"><span>'+who(cls)+'</span><div class="track"><i style="width:'+(v===null?0:v/4*100)+'%"></i></div><em class="num">'+(v===null?"–":fmt1(v))+'</em></div>';
   $("#genres").innerHTML=rows.length?('<div class="axis"><span></span><div><span>0</span><span>2</span><span>4</span></div></div>'+rows.map(r=>'<div class="grow"><span class="gname">'+(GN[r.k]||r.k)+'</span><div class="gbars" title="'+esc(nm.a)+': '+r.na+' · '+esc(nm.b)+': '+r.nb+'">'+bar("a",r.a)+bar("b",r.b)+'</div></div>').join("")):'<p class="empty">'+tx("Once you rate a few shows, you'll see who likes what per genre here.")+'</p>';
 }
 /* ---------- samen kiezen: allebei ja of nee, matches bovenaan ---------- */
@@ -895,8 +903,10 @@ $("#namesForm").addEventListener("submit",e=>{e.preventDefault();
 });
 let qt;$("#q").addEventListener("input",e=>{clearTimeout(qt);qt=setTimeout(()=>{UI.q=e.target.value;UI.rateN=30;renderRate();},150)});
 /* ---------- Ontdek: zoeken in heel Trakt ---------- */
-const FIND=new Map();let FINDRES=[],FINDQ=null,findSeq=0;const NLTXT=new Map();
-async function traktGet(path,auth){const h=auth&&window.SAApp.authHeaders?await window.SAApp.authHeaders():TRAKT_HDR;const r=await fetch("https://api.trakt.tv"+path,{headers:h});if(r.status===401&&auth){window.SAApp.markRelogin&&window.SAApp.markRelogin();const e=new Error(tx("Link expired"));e.code="relogin";throw e;}if(!r.ok)throw new Error(tx("Trakt error {code}",{code:r.status}));return r.json();}
+const FIND=new Map();let FINDRES=[],FINDN=50,FINDQ=null,findSeq=0;const NLTXT=new Map();
+async function traktGet(path,auth,whole){const h=auth&&window.SAApp.authHeaders?await window.SAApp.authHeaders():TRAKT_HDR;const r=await fetch("https://api.trakt.tv"+path,{headers:h});if(r.status===401&&auth){window.SAApp.markRelogin&&window.SAApp.markRelogin();const e=new Error(tx("Link expired"));e.code="relogin";throw e;}if(!r.ok)throw new Error(tx("Trakt error {code}",{code:r.status}));return whole?{rows:await r.json(),pages:+(r.headers.get("x-pagination-page-count")||1)}:r.json();}
+/* Trakt gives at most 250 at a time: ask page after page */
+async function traktAll(path,auth){let out=[],n=1,pages=1;do{const r=await traktGet(path+"&limit=250&page="+n,auth,true);out=out.concat(r.rows||[]);pages=r.pages;if(!(r.rows||[]).length)break;}while(++n<=pages);return out;}
 function findObj(s){const id=s.ids.trakt;const known=byId.get(id)||C.find(x=>x.id===id);
   const o={id,sl:s.ids.slug,t:s.title,y:s.year,g:s.genres||[],n:s.network||"",r:s.rating||0,v:s.votes||0,ae:s.aired_episodes||0,st:(s.status||"")[0],
     o:s.overview||"",tr:s.trailer||"",pp:((s.images&&s.images.poster)||[])[0]||"",wl:known?known.wl:0,known};
@@ -912,7 +922,7 @@ async function runFind(q,mode){
     if(q)shows=(await traktGet("/search/show?query="+encodeURIComponent(q)+"&extended=full,images&limit=15")).map(x=>x.show);
     else if(wlMode){
       // Trakt watchlist + what was just added and is still on its way to Trakt
-      const list=(await traktGet("/users/me/watchlist/shows?extended=full,images&limit=500&nocache="+Date.now(),true)).map(x=>x.show);
+      const list=(await traktAll("/users/me/watchlist/shows?extended=full,images&nocache="+Date.now(),true)).map(x=>x.show);
       const have=new Set(list.map(s=>s.ids.trakt));
       for(const w of S.wl.values())if(w.status==="wacht"&&!have.has(w.sid)){try{list.unshift(await traktGet("/shows/"+w.sid+"?extended=full,images"));}catch(e){}}
       shows=list.filter(s=>{const w=S.wl.get(s.ids.trakt);return !(w&&(w.status==="verwijder"||w.status==="weg"));});
@@ -920,13 +930,12 @@ async function runFind(q,mode){
     }
     else shows=(await traktGet("/shows/trending?extended=full,images&limit=20")).map(x=>x.show);
     if(seq!==findSeq)return;
-    FINDRES=(shows||[]).map(findObj);
+    FINDRES=(shows||[]).map(findObj);FINDN=50;
     if(wlMode)FINDRES.forEach(o=>o.wl=1);
     $("#findNote").textContent=q?(FINDRES.length?tx(FINDRES.length===1?"1 result for \u201c{q}\u201d":"{n} results for \u201c{q}\u201d",{n:FINDRES.length,q}):tx("Nothing found for \u201c{q}\u201d. Try the English title.",{q}))
       :wlMode?(FINDRES.length?tx("{n} shows on your watchlist.",{n:FINDRES.length}):tx("Your watchlist is empty. Add shows with the Watchlist button.")):tx("Trending on Trakt. Search by title above.");
     renderFind();
-    if(I18N.lang!=="en")await Promise.all(FINDRES.map(async o=>{if(NLTXT.has(o.id))return;try{const t=await traktGet("/shows/"+o.id+"/translations/"+I18N.lang);const nl=(t||[]).find(x=>x.overview);NLTXT.set(o.id,nl?nl.overview:"");}catch(e){NLTXT.set(o.id,"");}}));
-    if(seq===findSeq)renderFind();
+    await findTexts(seq);
   }catch(e){if(seq===findSeq){if(e&&e.code==="relogin"){$("#findNote").innerHTML=esc(tx("Trakt no longer accepts this link. Link again: your check-offs are waiting and go to Trakt afterwards."))+' <button class="linkbtn" type="button" data-linktrakt="1">'+esc(tx("Link again"))+'</button>';return}const nl=e&&e.code==="no_token"||/not linked|no_token/i.test(String(e&&e.message||e))||String(e&&e.message||e)===tx("Not linked to Trakt");if(nl)$("#findNote").innerHTML=esc(tx("Link Trakt to see your watchlist."))+' <button class="linkbtn" type="button" data-linktrakt="1">'+esc(tx("Link Trakt"))+'</button>';else $("#findNote").textContent=loadErr(e);}}
 }
 function findState(o){
@@ -937,16 +946,19 @@ function findState(o){
     return '<span class="fstate">'+(i>=0?tx("In your recommendations · #{n} together",{n:i+1}):tx("Already in the app"))+'</span>';}
   return "";
 }
+/* descriptions in your language, only for what is on the screen: a long list would mean a request per show */
+async function findTexts(seq){if(I18N.lang==="en")return;await Promise.all(FINDRES.slice(0,FINDN).map(async o=>{if(NLTXT.has(o.id))return;try{const t=await traktGet("/shows/"+o.id+"/translations/"+I18N.lang);const nl=(t||[]).find(x=>x.overview);NLTXT.set(o.id,nl?nl.overview:"");}catch(e){NLTXT.set(o.id,"");}}));if(seq!==findSeq)return;const L=$("#findList"),at=[...L.children].findIndex(x=>x.querySelector("h3")===document.activeElement);renderFind();if(at>=0){const h=L.children[at].querySelector("h3");h.tabIndex=-1;h.focus({preventScroll:true});}}
 function renderFind(){
   const L=$("#findList");if(!L)return;
   if(FINDQ===null){runFind("");return;}
-  L.innerHTML=FINDRES.map(o=>{
+  L.innerHTML=FINDRES.slice(0,FINDN).map(o=>{
     const img=o.pp?'<img class="poster" src="https://'+esc(o.pp)+'" alt="" width="76" height="114" style="width:76px;height:114px" loading="lazy" decoding="async">':'<span class="noposter"></span>';
     const meta=[o.y,o.n,o.ae?tx("{n} eps",{n:o.ae}):"",o.r?"Trakt ★ "+fmt1(o.r):""].filter(Boolean).join(" · ");
     const txt=NLTXT.get(o.id)||o.o;const yt=o.tr?o.tr.replace(/^http:/,"https:"):"https://www.youtube.com/results?search_query="+encodeURIComponent(o.t+" "+(o.y||"")+" trailer");
     return '<article class="rcard find">'+menuPoster(o,"",img)+'<div class="info"><h3>'+esc(o.t)+'</h3><div class="meta num">'+esc(meta)+'</div>'+
       (findState(o)?'<div>'+findState(o)+'</div>':'')+(onWl(o)&&(FINDQ||FINDMODE!=="wl")?'<div><span class="badge2">'+tx("On your watchlist")+'</span></div>':'')+
-      '<p class="desc clamp3">'+esc(txt)+'</p><div class="actions"><a class="link" href="'+esc(yt)+'" target="_blank" rel="noopener">'+PLAY+tx("Trailer")+'</a>'+watchBtn(o,"link wlb")+epsBtn(o)+'</div></div></article>';}).join("");
+      '<p class="desc clamp3">'+esc(txt)+'</p><div class="actions"><a class="link" href="'+esc(yt)+'" target="_blank" rel="noopener">'+PLAY+tx("Trailer")+'</a>'+watchBtn(o,"link wlb")+epsBtn(o)+'</div></div></article>';}).join("")+(FINDRES.length>FINDN?'<button class="btn" type="button" id="findMore">'+esc(tx("Show more"))+'</button>':"");
+  const m=$("#findMore");if(m)m.onclick=()=>{const from=FINDN;FINDN+=50;renderFind();const h=L.children[from]&&L.children[from].querySelector("h3");if(h){h.tabIndex=-1;h.focus({preventScroll:true});}findTexts(findSeq).catch(()=>{});};
 }
 $("#epClose").addEventListener("click",closeEps);
 $("#actSheet").addEventListener("click",e=>{if(e.target.id==="actSheet")closeMore();});

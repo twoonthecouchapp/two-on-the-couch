@@ -18,6 +18,27 @@
             android:launchMode="singleTask"
             android:exported="false" />
 
+        <!-- invite links: https://<web address>/join#CODE, checked against /.well-known/assetlinks.json (see worker/index.js),
+             and twoonthecouch://join/CODE from the button on that page. An alias of its own, so it keeps working whatever icon is chosen -->
+        <activity-alias
+            android:name=".InviteLink"
+            android:targetActivity=".AppActivity"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="two-on-the-couch.twoonthecouch-app.workers.dev" android:path="/join" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="twoonthecouch" android:host="join" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- app icon "standaard" (chosen in Settings) -->
         <activity-alias
             android:name=".MainActivity"
@@ -174,6 +195,156 @@
             android:targetActivity=".AppActivity"
             android:icon="@mipmap/ic_zwart_pp"
             android:roundIcon="@mipmap/ic_zwart_pp_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "blauw" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconBlauw"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_blauw"
+            android:roundIcon="@mipmap/ic_blauw_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "paars" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconPaars"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_paars"
+            android:roundIcon="@mipmap/ic_paars_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "roze" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconRoze"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_roze"
+            android:roundIcon="@mipmap/ic_roze_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "zonsondergang" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconZonsondergang"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_zonsondergang"
+            android:roundIcon="@mipmap/ic_zonsondergang_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "retro" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconRetro"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_retro"
+            android:roundIcon="@mipmap/ic_retro_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "popcorn" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconPopcorn"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_popcorn"
+            android:roundIcon="@mipmap/ic_popcorn_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "testbeeld" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconTestbeeld"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_testbeeld"
+            android:roundIcon="@mipmap/ic_testbeeld_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "klapper" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconKlapper"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_klapper"
+            android:roundIcon="@mipmap/ic_klapper_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "doek" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconDoek"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_doek"
+            android:roundIcon="@mipmap/ic_doek_round"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- app icon "hart" (chosen in Settings) -->
+        <activity-alias
+            android:name=".IconHart"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_hart"
+            android:roundIcon="@mipmap/ic_hart_round"
             android:label="@string/title_activity_main"
             android:enabled="false"
             android:exported="true">

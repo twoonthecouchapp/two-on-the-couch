@@ -6,8 +6,8 @@ Ready in five minutes. Want to look around first? On the first screen, choose **
 
 1. **Install the app.** Android: from Google Play. iPhone or computer: open [the web version](https://two-on-the-couch.twoonthecouch-app.workers.dev). On an iPhone, tap Share → Add to Home Screen in Safari. The web version works the same, just without notifications.
 2. **Link Trakt.** Trakt is a free service that keeps track of what you watch; the app gets everything from it. Tap **Link Trakt**, on first start or later under the gear → Trakt. The app shows a code and copies it right away. Tap the link, sign in to Trakt or create an account (with Google it's one tap), paste the code and tap authorize. Then go back to the app: it says **Linked**.
-3. **Start your couch.** Tap **Start a couch**. You get a couch code of 8 characters, like ABCD-2345. That's a different code from Trakt's. Share it with **Share code**.
-4. **Have your partner join.** Your partner installs the app and links Trakt too; every phone needs this, even with one shared account. Then your partner enters the couch code under *Or join with your partner's code* and taps **Join**.
+3. **Start your couch.** Tap **Start a couch**. You get a couch code of 8 characters, like ABCD-2345. That's a different code from Trakt's. Share it with **Share code**: your partner gets a link with the code already filled in. Keep the code yourself too.
+4. **Have your partner join.** Your partner installs the app and links Trakt too; every phone needs this, even with one shared account. Then your partner taps the link (once more, if the app was just installed) and then **Join**. Without the link, your partner enters the couch code under *Or join with your partner's code*.
 5. **Pick your services and names.** Picks you can watch right away get an orange highlight; you still see picks from every service. Your names stay on your phone.
 6. **Rate a few shows.** On Tonight you'll see **Rate 10 shows for better picks**: tap Start and each give a score to shows you've seen. It takes about a minute. Tapped Not now? You'll find it later under Us → Quick rating.
 
@@ -119,7 +119,7 @@ Link Trakt and enter your couch code under Join. The code is on the other phone 
 The code is on every phone on the couch, under Settings → Your couch. Keep it outside the app too: send it to yourself with **Share code**. No phone with the code left? Then you can't get back to that couch; start a new one.
 
 ?? We used the app separately first. What happens to our scores?
-Whoever starts the couch brings their scores along. The scores of whoever joins don't come along. So let whoever has the most scores start the couch.
+You both bring your own scores: whoever starts the couch and whoever joins. Scores you filled in for your partner on your own phone only come along if you start the couch.
 
 ?? How do I leave or delete our couch?
 At the bottom of Settings → Your couch; tap twice to confirm. **Leave couch** only takes your phone off the couch; afterwards this phone no longer shows the couch's scores. **Delete couch** erases everything of your couch for both of you: scores, check-offs, choices, hidden and paused shows, and the code. What's in Trakt stays there.

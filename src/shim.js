@@ -10,6 +10,7 @@ import {initializeFirestore, persistentLocalCache, connectFirestoreEmulator, get
 import {Capacitor, CapacitorHttp, registerPlugin} from "@capacitor/core";
 import {LocalNotifications} from "@capacitor/local-notifications";
 import {App} from "@capacitor/app";
+import {Share} from "@capacitor/share";
 import {InAppReview} from "@capacitor-community/in-app-review";
 
 const BackgroundRunner = registerPlugin("BackgroundRunner");
@@ -17,7 +18,34 @@ const SaIcon = registerPlugin("SaIcon");
 const SaHaptic = registerPlugin("SaHaptic");
 // a short buzz: checking off, a match and giving a score (only in the Android app)
 window.SABuzz = strong => { if (NATIVE) SaHaptic.buzz({strong: !!strong}).catch(() => {}); };
-const ICONS = [["standaard", "Classic"], ["licht", "Light"], ["zwart", "Black"], ["goud", "Gold"], ["oranje", "Orange"]];
+const ICONS = [["standaard", "Classic"], ["licht", "Light"], ["zwart", "Black"], ["oranje", "Orange"],
+  ["blauw", "Blue"], ["paars", "Purple"], ["roze", "Pink"], ["zonsondergang", "Sunset"], ["retro", "Retro"], ["popcorn", "Popcorn"]];
+// badges: a thank-you with its own icons. Two need a code; only the hashes are here, because this source is public.
+// "Sharp eyes" comes by itself when you find the credits, and the credits give the code of "Stayed seated" at the very end
+const BADGES = [{id: "alfa", name: "Front row", hash: ["d7c0d4fe0bd9793985299c3809404b809cd21d1fc7a6ba52652542ab6e414089"], icons: [["testbeeld", "Test card"], ["goud", "Gold"]]},
+  {id: "speurneus", name: "Sharp eyes", icons: [["klapper", "Clapper"]]},
+  {id: "blijfzitter", name: "Stayed seated", hash: ["0e0a0853e12c14abfb67f9d3d9a247c4c09a11a5ba60a2e93076321bc39b0034", "14468c8206f2dd1c642827c65fd995fc612273ccd29615c1d0f6c2086b0705b8"], icons: [["doek", "Curtain"]]},
+  {id: "valentijn", name: "Valentine", days: ["02-07", "02-14"], icons: [["hart", "Heart"]]}];   // days: comes by itself when you open the app then, and stays
+const badgeIds = () => { const v = ls.get("totc.badges"); return Array.isArray(v) ? v : []; };
+const giveBadge = id => { const have = badgeIds(); if (have.includes(id)) return false; ls.set("totc.badges", [...have, id]); return true; };
+const badgeHash = async c => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("totc-badge:" + c)))].map(b => b.toString(16).padStart(2, "0")).join("");
+const myBadges = () => { const have = badgeIds(); return BADGES.filter(b => have.includes(b.id)); };
+const badgeName = b => { const y = +(ls.get("totc.badgeYear") || {})[b.id]; return tx(b.name) + (y ? " " + y : ""); };
+function seasonBadge() {
+  if (!NATIVE || DEMO() || document.getElementById("welcome")) return;
+  if (tourStep || document.getElementById("credits") || document.querySelector(".sheet:not([hidden])")) { setTimeout(seasonBadge, 3000); return; } // the message must not hide behind something
+  const d = new Date(), md = String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  for (const b of BADGES) if (b.days && md >= b.days[0] && md <= b.days[1] && giveBadge(b.id)) {
+    ls.set("totc.badgeYear", {...(ls.get("totc.badgeYear") || {}), [b.id]: d.getFullYear()}); window.SABuzz(true);
+    if (!$("#settings").hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) renderAppSettings(); // never while someone is typing
+    toastApp(tx("New badge: {b}, with a secret icon. See Settings → Look on this phone.", {b: badgeName(b)}));
+  }
+}
+// an icon you already use always stays in the list: Gold was for everyone until 1.3.5
+const myIcons = icon => { const st = iconParts(icon)[0], b = BADGES.flatMap(x => x.icons).find(([k]) => k === st);
+  if (b && !myBadges().some(x => x.icons.includes(b))) ls.set("totc.keepIcon", st);   // also after trying another icon
+  const keep = ls.get("totc.keepIcon"), kept = keep && BADGES.flatMap(x => x.icons).find(([k]) => k === keep);
+  return kept && !myBadges().some(x => x.icons.includes(kept)) ? [...ICONS, kept] : ICONS; };
 const DOTS = [["", "Pink & blue"], ["_bb", "Blue & blue"], ["_pp", "Pink & pink"]];   // the two of you, for the styles with coloured dots
 const DOT_STYLES = ["standaard", "licht", "zwart"];
 const iconParts = k => { const m = /^(.*?)(_bb|_pp)?$/.exec(k || "standaard"); return [m[1], m[2] || ""]; };
@@ -155,13 +183,22 @@ function swapLetters(all) {
 { const hh = ls.get("totc.hh"); // in a couch since before 1.3.4: what was saved here before joining as b still has the letter a
   if (hh && hh.seat && !ls.get("totc.own")) { if (hh.seat === "b" && ls.get("totc.db")) ls.set("totc.db", swapLetters(ls.get("totc.db"))); ls.set("totc.own", hh.seat); } }
 const localFor = seat => { const all = ls.get("totc.db") || {}; return (ls.get("totc.own") || "a") === seat ? all : swapLetters(all); };
+/* An invite link: <web address>/join#ABCD2345. The code sits behind the #, so it never reaches a server.
+   The code is only filled in: joining always takes a tap, or a link from a stranger could put you on their couch. */
+const cleanCode = raw => String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const inviteUrl = code => { const web = CFG.webUrl || (WEBAPP ? location.origin : ""); return web ? web.replace(/\/+$/, "") + "/join#" + code : ""; };
+function inviteFrom(url) {
+  const m = /\/join\/?#([A-Za-z0-9-]{8,9})$/.exec(url || "") || /^twoonthecouch:\/\/join\/([A-Za-z0-9-]{8,9})\/?$/.exec(url || "") || /#join=([A-Za-z0-9-]{8,9})$/.exec(url || "");
+  const c = m ? cleanCode(m[1]) : ""; return c.length === 8 && [...c].every(x => CODE_CHARS.includes(x)) ? c : null;
+}
+const invited = () => { const i = ls.get("totc.invite"); return i && Date.now() - i.at < 7 * 864e5 ? i.code : ""; };
 /* everything is on the server: from now on this phone uses the couch */
 function enterCouch(hh, all) {
   if ((ls.get("totc.own") || "a") !== hh.seat) try { const a = localStorage.getItem("totc.nameA"), b = localStorage.getItem("totc.nameB");
     for (const [k, v] of [["totc.nameA", b], ["totc.nameB", a]]) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {}
   const keep = {...all}; for (const k of Object.keys(keep)) if (/^(ticks|watch)\//.test(k)) delete keep[k]; // now in the couch: a copy here would be sent again after leaving
   ls.set("totc.db", keep); ls.set("totc.own", hh.seat); ls.set("totc.moved", {hid: hh.hid, at: Date.now()});
-  ls.set("totc.hh", hh); setSeat(hh.seat);
+  ls.set("totc.hh", hh); setSeat(hh.seat); ls.set("totc.invite", null);
   DB = null; // read and write the shared couch, not this phone's local storage
 }
 /* create a household; this phone becomes seat a */
@@ -173,13 +210,13 @@ async function createHousehold() {
   await within(setDoc(fdoc(fb.fs, `households/${hid}/joins/${u.uid}`), {code, seat: "a", at: Date.now()}));
   await copyToCouch(hid, Object.entries(all));
   await within(setDoc(fdoc(fb.fs, "codes/" + code), {hid})); // last: nobody can join a half-filled couch
-  enterCouch({hid, code, seat: "a"}, all);
+  enterCouch({hid, code, seat: "a"}, all); ls.set("totc.keepCode", code); // remind them to keep the code outside the app, until it's shared or copied
   return code;
 }
 /* join with the partner's code; this phone takes the free seat (usually b).
    want = "a" or "b" when the couch already has two phones and this one takes over a seat (e.g. after reinstalling) */
 async function joinHousehold(raw, want) {
-  const code = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const code = cleanCode(raw);
   if (code.length !== 8) throw new Error(tx("The code has 8 characters, like ABCD-2345."));
   const u = await within(signedIn());
   const c = await within(getDoc(fdoc(fb.fs, "codes/" + code)));
@@ -721,16 +758,18 @@ function couchHtml(hh) {
   if (!firebaseConfig()) return `<p class="small muted">${esc(tx("Sharing isn't set up in this build, so scores stay on this phone."))}</p>`;
   if (hh) return `<p class="small muted">${esc(tx("Scores, check-offs and the watchlist are shared with your partner's phone."))}</p>
       <p>${esc(tx("Your couch code:"))} <b class="trcode sm">${esc(fmtCode(hh.code))}</b></p>
-      <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button></div>
+      ${ls.get("totc.keepCode") === hh.code ? `<p class="small keepcode" id="hhKeep">${esc(tx("Keep this code outside the app too, for example by sending it to yourself. With a new phone you can't get back to your scores without it."))}</p>` : ""}
+      <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button><button class="btn" type="button" id="hhCopy">${esc(tx("Copy code"))}</button></div>
       <label class="toggle"><input type="checkbox" id="hhSep"${ls.get("totc.sep") ? " checked" : ""}> ${esc(tx("We each have our own Trakt account"))}</label>
       <p class="small muted" id="hhSepInfo">${esc(sepInfo())}</p>
       <p class="small muted" id="hhSepMore"${ls.get("totc.sep") ? "" : " hidden"}>${esc(tx("With your own accounts, episodes you check off in the app from now on go to both accounts. What you watched before stays in your own Trakt account and isn't copied; the app shows per show who got furthest."))}</p>
       <div class="danger"><p class="small muted">${esc(tx("Leaving removes only this phone. Deleting removes everything of your couch from the server (scores, check-offs, swipes, the code), for both of you."))}</p>
       <div class="row2"><button class="btn ghost" type="button" id="hhLeave">${esc(tx("Leave couch"))}</button><button class="btn ghost" type="button" id="hhDelete">${esc(tx("Delete couch"))}</button></div></div>`;
   return `<p class="small muted">${esc(tx("Share scores and check-offs with your partner. Anonymous: no account, no email, just a code."))}</p>
-      <div class="row2"><button class="btn primary" type="button" id="hhNew">${esc(tx("Start a couch"))}</button></div>
-      <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
-      <div class="row2"><button class="btn" type="button" id="hhJoin">${esc(tx("Join"))}</button></div>
+      <div class="row2"><button class="btn${invited() ? "" : " primary"}" type="button" id="hhNew">${esc(tx("Start a couch"))}</button></div>
+      <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" value="${esc(fmtCode(invited()))}" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
+      ${invited() ? `<p class="small keepcode" id="hhInv">${esc(tx("The code from the invitation is filled in. Is it from your partner? Then tap Join."))}</p>` : ""}
+      <div class="row2"><button class="btn${invited() ? " primary" : ""}" type="button" id="hhJoin">${esc(tx("Join"))}</button></div>
       <p class="small muted">${esc(tx("Your own scores on this phone come along. Scores you filled in for your partner don't."))}</p>`;
 }
 /* Firebase errors read like "Firebase: Error (auth/network-request-failed)": say what to do instead */
@@ -762,20 +801,107 @@ function bindCouch(root, after) {
     try { const db = await getDb(); await db.doc("meta/couch").merge({sep: v}); if (v) { await publishSeen(); runSync(); } else await unpublishSeen(); }
     catch (e) { msg(tx("That didn't work: {why}", {why: e.message})); }
   };
-  on("hhShare", async () => { const hh = ls.get("totc.hh"); const web = WEBAPP ? location.origin : CFG.webUrl;
-    const text = [tx("Join me on Two on the Couch with code {code}", {code: fmtCode(hh.code)}),
-      // Android: the Play Store (opens the Play Store app), also from the last GitHub APK
-      tx("Android: {url}", {url: "https://play.google.com/store/apps/details?id=io.github.twoonthecouch"}),
-      web ? tx("iPhone or computer: {url}", {url: web}) : ""].filter(Boolean).join("\n");
-    try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toastApp(tx("Code copied")); } } catch (e) {} });
+  const kept = () => { ls.set("totc.keepCode", null); const k = root.querySelector("#hhKeep"); if (k) k.remove(); };
+  const copy = async t => { try { await navigator.clipboard.writeText(t); toastApp(tx("Code copied")); kept(); } catch (e) { toastApp(tx("Copying didn't work. Write the code down.")); } };
+  on("hhCopy", () => copy(fmtCode(ls.get("totc.hh").code)));
+  on("hhShare", async () => { const code = ls.get("totc.hh").code, url = inviteUrl(code);
+    const text = url ? tx("Join me on Two on the Couch: {url}", {url}) + "\n" + tx("Or enter this code in the app: {code}", {code: fmtCode(code)})
+      : tx("Join me on Two on the Couch with code {code}", {code: fmtCode(code)}) + "\n" + tx("Android: {url}", {url: "https://play.google.com/store/apps/details?id=io.github.twoonthecouch"});
+    // the Android app has no navigator.share. Closing the share menu is an error too: then do nothing
+    if (NATIVE ? Capacitor.isPluginAvailable("Share") : navigator.share) { try { NATIVE ? await Share.share({text}) : await navigator.share({text}); kept(); } catch (e) {} }
+    else copy(text); });
 }
 /* help & FAQ, built from web/help/<lang>.md (window.TOTC_HELP); the page title is left out in the settings */
 const helpHtml = () => { const H = window.TOTC_HELP || {}; return (H[I18N.lang] || H.en || "").replace(/^<h2[^>]*>.*?<\/h2>\s*/, ""); };
 async function openHelp(at) { FOLD_OPEN.add("help"); await renderAppSettings();
   const h = document.querySelector('[data-fold="help"]'); if (!h) return; h.open = true;
   const t = at && h.querySelectorAll(".helpdoc h3")[at === "errors" ? 2 : 0]; (t || h).scrollIntoView({behavior: "smooth", block: "start"}); }
+/* a tapped invite link (Android app link, or the web page behind it): show the code in the right place */
+async function openInvite(url) {
+  const code = inviteFrom(url); if (!code || !firebaseConfig()) return;
+  const hh = ls.get("totc.hh");
+  if (hh) { toastApp(hh.code === code ? tx("You're already on this couch.") : tx("You're already on another couch. Leave it first under Settings → Your couch, then tap the link again.")); return; }
+  ls.set("totc.invite", {code, at: Date.now()});
+  if (document.getElementById("welcome")) { document.getElementById("welcome").dispatchEvent(new Event("invite")); return; } // filled in at the couch step
+  if (!ls.get("totc.welcomed")) return;
+  if (DEMO()) { toastApp(tx("The invitation is ready. Tap Use my own shows at the top to join.")); return; }
+  if (tourStep) tourStep.end();
+  for (const [box, btn] of [["actSheet", "actClose"], ["finSheet", "finClose"], ["epSheet", "epClose"], ["sw", "swClose"], ["qr", "qClose"]]) { const el = document.getElementById(box), b = document.getElementById(btn); if (el && !el.hidden && b) b.click(); }
+  await showCouch("hhJoin");
+}
+async function showCouch(btn) { // settings, open at the couch
+  FOLD_OPEN.add("couch"); await renderAppSettings();
+  if ($("#settings").hidden) $("#gear").click();
+  const f = document.querySelector('[data-fold="couch"]'); if (!f) return; f.open = true;
+  setTimeout(() => { f.scrollIntoView({block: "start"}); const b = document.getElementById(btn); if (b) b.focus({preventScroll: true}); }, 300);
+}
+async function watchInvites() {
+  if (NATIVE) {
+    App.addListener("appUrlOpen", d => openInvite(d.url));
+    // the link that started the app stays there after a reload of the page: handle it once
+    try { const l = await App.getLaunchUrl(); if (l && l.url && sessionStorage.getItem("totc.launch") !== l.url) { sessionStorage.setItem("totc.launch", l.url); await openInvite(l.url); } } catch (e) {}
+    return;
+  }
+  const fromHash = () => { if (!/^#join=/.test(location.hash)) return; const u = location.href; history.replaceState(null, "", location.pathname + location.search); openInvite(u); };
+  window.addEventListener("hashchange", fromHash); fromHash();
+}
 const FOLD_OPEN = new Set(); // which folded settings blocks are open, kept across re-renders
 const fold = (id, title, sub, body) => `<details class="appset fold" data-fold="${id}"${FOLD_OPEN.has(id) ? " open" : ""}><summary><span class="fsum"><h3>${esc(title)}</h3>${sub ? `<span class="small muted">${esc(sub)}</span>` : ""}</span></summary>${body}</details>`;
+/* The version at the bottom of the settings; seven taps on it (as on Android itself) roll the credits */
+// a line that starts with ~ is a small joke under it; names of testers only when they said yes (this source is public)
+const TESTERS = ["TazDevilTR", "Dexteria", "SPCreations", "Debaucus"];
+const THANKS = ["Opa Scooter", "Opa & oma Max", "Oma Timo", "Skeggi", "De Baars"];
+const CREDITS = {
+  nl: [["Een productie van", ["Twee mensen op één bank"]], ["Bedacht en gemaakt door", ["Robin"]], ["Baas over alles", ["Robin", "~Zei 143 keer “nee, anders”. Had meestal gelijk."]], ["Eindeloos testen op de bank", ["Ook Robin", "~Noemde het werk."]], ["Vaste plek op de bank", ["Stefanie"]],
+    ["Code getypt door", ["Claude", "~Een AI. Deed gewoon wat Robin zei. Heeft zelf geen tv. En ook geen bank."]], ["Met dank aan", THANKS], ["Getest door", [...TESTERS, "Alle leden van Hive-261220-001", "En iedereen die meekeek"]],
+    ["In de hoofdrollen", ["De blauwe stip, als zichzelf", "De roze stip, als zichzelf"]], ["Regie", ["De afstandsbediening", "~Wie hem heeft, beslist."]],
+    ["Stunts", ["Nog één aflevering, op een maandag"]], ["Kostuums", ["Joggingbroek en dekentje"]], ["Catering", ["Popcorn", "~En wat er verder nog in de kast lag."]],
+    ["Speciale effecten", ["De match", "~Volledig echt. Jullie waren het gewoon eens."]], ["Slaapscènes", ["Degene die na tien minuten wegviel", "~En volhoudt alles gezien te hebben."]],
+    ["Continuïteit", ["Waar waren we ook alweer?"]], ["Juridische zaken", ["Die spoiler was per ongeluk", "~Daar blijven we bij."]], ["Seriegegevens", ["Trakt", "TMDB"]],
+    ["", ["~Tijdens het maken van deze app is er geen enkele aflevering stiekem vooruitgekeken.", "~Nou ja. Eentje."]]],
+  en: [["A production by", ["Two people on one couch"]], ["Created by", ["Robin"]], ["Boss of everything", ["Robin", "~Said “no, not like that” 143 times. Was usually right."]], ["Endless testing on the couch", ["Also Robin", "~Called it work."]], ["Regular spot on the couch", ["Stefanie"]],
+    ["Code typed by", ["Claude", "~An AI. Just did what Robin said. Doesn't own a TV. Or a couch."]], ["With thanks to", THANKS], ["Tested by", [...TESTERS, "All members of Hive-261220-001", "And everyone who watched along"]],
+    ["Starring", ["The blue dot, as itself", "The pink dot, as itself"]], ["Directed by", ["The remote control", "~Whoever holds it, decides."]],
+    ["Stunts", ["One more episode, on a Monday"]], ["Wardrobe", ["Sweatpants and a blanket"]], ["Catering", ["Popcorn", "~And whatever else was in the cupboard."]],
+    ["Special effects", ["The match", "~Completely real. You two simply agreed."]], ["Sleeping scenes", ["The one who was gone in ten minutes", "~And claims to have seen it all."]],
+    ["Continuity", ["Wait, where were we?"]], ["Legal affairs", ["That spoiler was an accident", "~And we're sticking to it."]], ["Show data", ["Trakt", "TMDB"]],
+    ["", ["~No episodes were secretly watched ahead during the making of this app.", "~Okay. One."]]],
+};
+let verTaps = 0, verT = 0;
+function verTap() {
+  clearTimeout(verT); verT = setTimeout(() => { verTaps = 0; }, 2000);
+  const left = 7 - ++verTaps;
+  if (left > 0) { window.SABuzz(); if (left <= 3) toastApp(left === 1 ? tx("One more…") : tx("{n} more taps…", {n: left})); return; }
+  verTaps = 0; const t = $("#toast"); if (t) t.hidden = true; window.SABuzz(true); showCredits();
+}
+function showCredits() {
+  if (document.getElementById("credits")) return;
+  const back = document.activeElement, el = document.createElement("div");
+  el.id = "credits"; el.className = "credits"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", tx("Credits"));
+  el.innerHTML = `<button class="btn ghost" type="button" id="crClose">${esc(tx("Close"))}</button><div class="roll" tabindex="0"><div class="rollin">
+    <svg class="crtv" viewBox="20 24 60 56" aria-hidden="true" fill="none" stroke="#F5A65B" stroke-width="4.6"><rect x="25" y="29" width="50" height="35" rx="5"/><path d="M50 64v11M40.5 75.5h19"/><circle cx="42.6" cy="46.5" r="5.6" fill="#4CC9C4" stroke="none"/><circle cx="57.4" cy="46.5" r="5.6" fill="#F06EA0" stroke="none"/></svg>
+    <h2>Two on the Couch</h2>${(CREDITS[I18N.lang] || CREDITS.en).map(([k, n]) => `<section>${k ? `<h3>${esc(k)}</h3>` : ""}${n.map(x => x[0] === "~" ? `<p class="aside">${esc(x.slice(1))}</p>` : `<p>${esc(x)}</p>`).join("")}</section>`).join("")}
+    <p class="crend">${esc(tx("Enjoy the show, you two."))}</p><p class="aside crpost">${esc(tx("Still here? People who stay until after the credits are our favourite people."))}${NATIVE ? `<br><br>${esc(tx("Here, your reward. Tap it, or pass the code on:"))}<button class="btn" type="button" id="crCode">${esc(tx("STAYSEATED"))}</button><span id="crGot" role="status"></span>` : ""}</p></div></div>`;
+  const roll = el.querySelector(".roll"), over = document.body.style.overflow; let on = !matchMedia("(prefers-reduced-motion:reduce)").matches, y = 0, last = 0;
+  const close = () => { on = false; el.remove(); for (const x of rest) x.inert = false; document.body.style.overflow = over; document.removeEventListener("keydown", key, true); 
+    const v = document.getElementById("verBtn"); (v || back)?.focus?.({preventScroll: true});
+    if (got.length) renderAppSettings().then(() => { document.getElementById("verBtn")?.focus({preventScroll: true}); toastApp(tx("Badge unlocked: {b}", {b: got.join(", ")}) + ". " + tx("See Settings → Look on this phone.")); }); };
+  const got = NATIVE && giveBadge("speurneus") ? [tx("Sharp eyes")] : [];
+  const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "Tab") { e.preventDefault(); const f = [el.querySelector("#crClose"), roll, el.querySelector("#crCode")].filter(Boolean); f[(f.indexOf(document.activeElement) + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus(); } };
+  { const c = el.querySelector("#crCode"); if (c) c.onclick = () => { const isNew = giveBadge("blijfzitter"); if (isNew) { got.push(tx("Stayed seated")); window.SABuzz(true); }
+    el.querySelector("#crGot").textContent = isNew ? tx("Badge unlocked: {b}", {b: tx("Stayed seated")}) : tx("You already have this badge."); }; }
+  el.querySelector("#crClose").onclick = close; document.addEventListener("keydown", key, true);
+  let hold = 0; const began = performance.now();   // touching or scrolling holds it for a moment, then it rolls on; one tap too many on the version doesn't count
+  for (const ev of ["pointerdown", "touchmove", "wheel", "keydown"]) roll.addEventListener(ev, () => { if (performance.now() - began > 1200) hold = performance.now() + 3000; }, {passive: true});
+  const rest = [...document.body.children].filter(x => !x.inert); document.body.append(el); for (const x of rest) x.inert = true;
+  document.body.style.overflow = "hidden"; roll.focus({preventScroll: true});
+  if (!on) el.classList.add("still");
+  const step = t => { if (!on || !el.isConnected) return;
+    if (Math.abs(roll.scrollTop - y) > 3) { y = roll.scrollTop; hold = Math.max(hold, performance.now() + 3000); } // moved by a finger, a key or a screen reader
+    else if (last && performance.now() > hold) { y += Math.min(50, t - last) * .055; roll.scrollTop = y; }
+    last = t; if (y < roll.scrollHeight - roll.clientHeight - 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
 async function renderAppSettings() {
   const host = $("#appSettings"); if (!host) return;
   const linkedNow = await E.linked();
@@ -808,10 +934,16 @@ async function renderAppSettings() {
       <div class="seg" id="lookTheme" role="group" aria-label="${esc(tx("Theme"))}">${[["auto", tx("Auto")], ["dark", tx("Dark")], ["light", tx("Light")]].map(([k, l]) => `<button type="button" data-look-theme="${k}" aria-pressed="${(ls.get("totc.theme") || "auto") === k}">${esc(l)}</button>`).join("")}</div>
       <div class="seg" id="lookZoom" role="group" aria-label="${esc(tx("Text size"))}">${[[1, tx("Normal")], [1.12, tx("Larger")], [1.25, tx("Largest")]].map(([k, l]) => `<button type="button" data-look-zoom="${k}" aria-pressed="${(ls.get("totc.zoom") || 1) === k}">${esc(l)}</button>`).join("")}</div>
       ${icon ? `<p class="small muted" style="margin-top:4px">${esc(tx("App icon on your home screen"))}</p>
-      <div class="icpick" role="group" aria-label="${esc(tx("App icon"))}">${ICONS.map(([k, l]) => { const [st, dt] = iconParts(icon); const key = DOT_STYLES.includes(k) ? k + dt : k;
+      <div class="icpick" role="group" aria-label="${esc(tx("App icon"))}">${myIcons(icon).map(([k, l]) => { const [st, dt] = iconParts(icon); const key = DOT_STYLES.includes(k) ? k + dt : k;
         return `<button type="button" data-icon="${key}" aria-pressed="${st === k}"><img src="icons/${key}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`; }).join("")}</div>
       ${DOT_STYLES.includes(iconParts(icon)[0]) ? `<div class="icpick dots" role="group" aria-label="${esc(tx("Dot colours"))}">${DOTS.map(([d, l]) => { const key = iconParts(icon)[0] + d;
-        return `<button type="button" data-icon="${key}" aria-pressed="${icon === key}"><img src="icons/${key}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`; }).join("")}</div>` : ""}` : ""}
+        return `<button type="button" data-icon="${key}" aria-pressed="${icon === key}"><img src="icons/${key}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`; }).join("")}</div>` : ""}
+      ${myBadges().length ? `<div class="mybadges" tabindex="-1"><p><b>★ ${esc(tx("Your badges"))}</b><span class="small muted">${myBadges().map(b => esc(badgeName(b))).join(" · ")}</span></p>
+        <div class="icpick" role="group" aria-label="${esc(tx("Secret icons"))}">${myBadges().flatMap(b => b.icons).map(([k, l]) => `<button type="button" data-icon="${k}" aria-pressed="${icon === k}"><img src="icons/${k}.png" alt="" width="52" height="52"><span>${esc(tx(l))}</span></button>`).join("")}</div></div>` : ""}
+      ${BADGES.some(b => b.hash && !myBadges().includes(b)) ? `<details class="adv" id="bgBox"><summary>${esc(tx("Redeem a badge"))}</summary>
+        <label>${esc(tx("Badge code"))}<input type="text" id="bgCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" aria-describedby="bgMsg"></label>
+        <div class="row2"><button class="btn" type="button" id="bgGo">${esc(tx("Redeem"))}</button></div>
+        <p class="small muted" id="bgMsg" role="status"></p></details>` : ""}` : ""}
     `)}
     ${fold("recs", tx("Recommendations"), I18N.minYear() ? tx("Only shows from {y} on", {y: I18N.minYear()}) : tx("Show everything"), `
       <label>${esc(tx("Skip recommendations that started before"))}${sel("setYear", [[0, tx("Show everything")], [2000, "2000"], [2010, "2010"], [2015, "2015"], [2020, "2020"]], I18N.minYear())}</label>`)}
@@ -837,7 +969,9 @@ async function renderAppSettings() {
       <img src="icons/tmdb.svg" alt="TMDB" width="108" height="14" style="display:block;margin:8px 0 12px">
       <div class="row2">${KOFI() ? `<a class="btn primary" href="${esc(KOFI())}" target="_blank" rel="noopener">♥ ${esc(tx("Buy us a coffee"))}</a>` : ""}${CFG.githubRepo ? `<a class="btn" href="https://github.com/${esc(CFG.githubRepo)}" target="_blank" rel="noopener">${esc(tx("Source code"))}</a><a class="btn ghost" href="https://github.com/${esc(CFG.githubRepo)}/blob/main/PRIVACY.md" target="_blank" rel="noopener">${esc(tx("Privacy"))}</a>` : ""}</div>
       <p class="small muted">${esc(tx("Found a bug or have an idea? We read everything."))}</p>
-      <div class="row2"><a class="btn" href="mailto:${CONTACT}?subject=${encodeURIComponent("Two on the Couch feedback")}">${esc(tx("Send feedback"))}</a></div>`)}`;
+      <div class="row2"><a class="btn" href="mailto:${CONTACT}?subject=${encodeURIComponent("Two on the Couch feedback")}">${esc(tx("Send feedback"))}</a></div>`)}
+    <button class="verline" type="button" id="verBtn">Two on the Couch · ${esc(tx("version {v}", {v: await appVersion() || Object.keys(WHATS_NEW)[0]}))}</button>`;
+  $("#verBtn").onclick = verTap;
   const tb = $("#tourBtn"); if (tb) tb.onclick = startTour;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
   { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")} & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`; }
@@ -862,7 +996,7 @@ async function renderAppSettings() {
     for (const k of ["totc.D", "totc.refAt", "totc.fullAt"]) ls.set(k, null); // these shows belong to the old account; scores stay
     Dmem = null; try { const D = await currentData(); await scheduleUpcoming(D); await feedRunner(D); } catch (e) { console.warn("unlink", e); }
     renderAppSettings(); });
-  bindCouch(host, () => location.reload());
+  bindCouch(host, () => { try { if (ls.get("totc.keepCode")) sessionStorage.setItem("totc.showCouch", "1"); } catch (e) {} location.reload(); });
   on("ntOn", async () => { try { await LocalNotifications.requestPermissions(); ls.set("totc.notify", true); const D = await currentData(); await feedRunner(D); } catch (e) {} renderAppSettings(); });
   on("ntTest", async () => { toastApp(tx("Checking for new episodes…")); const l = await runNotify(true) || [];
     toastApp(l.length ? tx("{n} notifications scheduled; next: {when} 17:30.", {n: l.length, when: new Date(l[0].schedule.at).toLocaleDateString(I18N.lang === "nl" ? "nl-NL" : "en-GB", {weekday: "long", day: "numeric", month: "long"})}) : tx("Done. No new episodes found in the coming weeks.")); });
@@ -873,6 +1007,17 @@ async function renderAppSettings() {
   ch("setYear", v => { ls.set("totc.minYear", +v); location.reload(); });
   { const c = document.getElementById("setCount"); if (c) c.onchange = () => ls.set("totc.count", c.checked); }
   for (const bt of host.querySelectorAll("[data-look-theme]")) bt.onclick = () => { window.SALook.set("theme", bt.dataset.lookTheme); renderAppSettings(); };
+  const bgGo = host.querySelector("#bgGo"), bgCode = host.querySelector("#bgCode");
+  if (bgGo) { bgGo.onclick = async () => {
+      const c = bgCode.value.toUpperCase().replace(/[^A-Z0-9]/g, ""), msg = host.querySelector("#bgMsg");
+      if (!c) { msg.textContent = tx("Fill in your code first."); return; }
+      const h = await badgeHash(c), b = BADGES.find(x => x.hash && x.hash.includes(h));
+      if (!b) { msg.textContent = tx("This code isn't right. Check the letters and numbers."); return; }
+      if (!giveBadge(b.id)) { msg.textContent = tx("You already have this badge."); return; }
+      window.SABuzz(true);
+      await renderAppSettings(); document.querySelector(".mybadges")?.focus(); toastApp(tx("Badge unlocked: {b}", {b: tx(b.name)}));
+    };
+    bgCode.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); bgGo.click(); } }; }
   for (const bt of host.querySelectorAll("[data-icon]")) bt.onclick = async () => {
     try { await SaIcon.set({icon: bt.dataset.icon}); renderAppSettings();
       toastApp(tx("Icon changed. It can take a moment for your home screen to show it. Icon gone from your home screen? Drag it back from the app list.")); }
@@ -886,14 +1031,13 @@ async function renderAppSettings() {
         db.collection("ratings").doc(p + "_" + (+id)).set({p, id: +id, s: v, at: Date.now()}); n++; }
       toastApp(tx("{n} scores imported.", {n})); $("#impTxt").value = "";
     } catch (e) { toastApp(tx("That isn't valid JSON.")); } });
-  if (NATIVE) App.getInfo().then(i => { const v = document.getElementById("appVer"); if (v && !v.textContent) v.textContent = tx("Version {v}", {v: i.version}); }).catch(() => {});
 }
 
 /* ---------- demo: look around with a made-up couple, without Trakt ---------- */
 const DEMO = () => !!ls.get("totc.demo");
 const CONTACT = "twoonthecouch.app@gmail.com";
 /* "What's new": shown once after an update (not on a fresh install); only versions listed here get a note */
-const WHATS_NEW = {"1.3.4": ["A short tour shows you around; find it again under Help & FAQ", "Tap a poster for episodes and choices, instead of going to Trakt", "Scores after a finished season now show what you tapped", "The welcome screens have a Back button", "Checking off is more reliable, also with two phones or no internet", "A short buzz when you check off, match or give a score", "Choices on a card now look like buttons; Watched is now Check off", "Joining a couch takes your own scores along"], "1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
+const WHATS_NEW = {"1.3.6": ["Six new app icons, under Settings → Look on this phone", "Badges to collect, with a Valentine's badge from 7 to 14 February", "Long watchlists now load completely", "Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are"], "1.3.5": ["Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are", "Linking Trakt uses Trakt's new sign-in address"], "1.3.4": ["A short tour shows you around; find it again under Help & FAQ", "Tap a poster for episodes and choices, instead of going to Trakt", "Scores after a finished season now show what you tapped", "The welcome screens have a Back button", "Checking off is more reliable, also with two phones or no internet", "A short buzz when you check off, match or give a score", "Choices on a card now look like buttons; Watched is now Check off", "Joining a couch takes your own scores along"], "1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
 async function appVersion() { try { return NATIVE ? (await App.getInfo()).version : null; } catch (e) { return null; } }
 async function whatsNew() {
   const v = await appVersion(); if (!v) return;
@@ -935,7 +1079,7 @@ async function startDemo() {
   location.reload();
 }
 function exitDemo() { // back to a clean start; language, country and look stay
-  const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay", "totc.tourSeen"]);
+  const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay", "totc.tourSeen", "totc.invite", "totc.badges", "totc.badgeYear", "totc.keepIcon"]);
   try { Object.keys(localStorage).filter(k => k.startsWith("totc.") && !keep.has(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
   location.reload();
 }
@@ -967,6 +1111,7 @@ function welcome() {
   const goBack = async () => { if (!step) return false; const k = keep, s = step; keep = null; if (k) try { await k(); } catch (e) {} if (step === s) { step--; render(); } return true; };
   if (NATIVE) App.addListener("backButton", () => { if (step) goBack(); else App.minimizeApp(); });
   w.addEventListener("click", e => { if (e.target.closest("#wBack")) goBack(); });
+  w.addEventListener("invite", () => { if (step === 0 || step === 2) render(); });
   const close = async () => { ls.set("totc.welcomed", true); if (!ls.get("totc.tourSeen")) ls.set("totc.tour", true); const v = await appVersion(); if (v) ls.set("totc.seenVer", v); w.remove(); document.body.style.overflow = "";
     // reload so the chosen language and country are in effect, then refresh once if this is the first time
     if ((await E.linked()) && !ls.get("totc.refAt")) ls.set("totc.refreshNow", true);
@@ -978,6 +1123,7 @@ function welcome() {
     if (step === 0) {
       w.innerHTML = `<div class="wcard"><img class="wlogo" src="icons/standaard.png" alt="" width="88" height="88"><h1>Two on the <span>Couch</span></h1>
         <h2>${esc(tx("Pick what to watch, together"))}</h2><ul class="wlist">${["Pick a series together", "See which episode you're on", "Get tips that suit you both"].map(t => `<li>${esc(tx(t))}</li>`).join("")}</ul>
+        ${invited() ? `<p class="small keepcode">${esc(tx("Your invitation is ready. Tap Get started: the code is filled in at Your couch."))}</p>` : ""}
         <p class="small muted">${esc(tx("The app uses Trakt, a free service that keeps track of what you watch. You can try the demo without it."))}</p>
         <label>${esc(tx("Language"))}${sel("wLang", I18N.langs, I18N.lang)}</label>
         <label>${esc(tx("Country for streaming services"))}${sel("wCountry", I18N.countries.map(c => [c, I18N.regionName(c)]).sort((a, b) => (a[0] === "ALL" ? -1 : b[0] === "ALL" ? 1 : a[1].localeCompare(b[1]))), I18N.country)}</label>
@@ -1127,7 +1273,7 @@ async function boot() {
   document.body.classList.add("app"); watchDialogs();
   I18N.translateStatic();
   renderAppSettings();
-  if (!ls.get("totc.welcomed")) { welcome(); return; }
+  if (!ls.get("totc.welcomed")) { welcome(); watchInvites(); return; }
   if (await E.linked()) {
     runSync();
     const ref = ls.get("totc.refAt") || 0;
@@ -1148,6 +1294,7 @@ async function boot() {
     const open = id => { const el = document.getElementById(id); return el && !el.hidden; };
     for (const [box, btn] of [["actSheet", "actClose"], ["finSheet", "finClose"], ["epSheet", "epClose"], ["sw", "swClose"], ["qr", "qClose"]])
       if (open(box)) { const b = document.getElementById(btn); if (b) b.click(); return; }
+    if (open("credits")) { document.getElementById("crClose").click(); return; }
     if (document.getElementById("welcome")) return;
     if (tourStep) { tourStep.go(-1); return; }
     if (open("settings")) { document.getElementById("setClose").click(); return; }
@@ -1155,6 +1302,8 @@ async function boot() {
     if (sel && sel.id !== "t-tonight") { document.getElementById("t-tonight").click(); return; }
     App.minimizeApp();
   });
+  watchInvites();
+  try { if (sessionStorage.getItem("totc.showCouch")) { sessionStorage.removeItem("totc.showCouch"); showCouch("hhShare"); } } catch (e) {} // just started a couch: show the code
   watchCouch().then(() => watchQueues()).then(() => {
     if (sepOn() && (ls.get("totc.seenAt") || 0) < (ls.get("totc.refAt") || 1)) publishSeen();
     if (pendingQ() || sepOn()) runSync(); });
@@ -1162,7 +1311,8 @@ async function boot() {
   setTimeout(cleanup, 15000);
   setTimeout(countMe, 6000);
   setTimeout(() => checkUpdate(false), 4000);
-  if (NATIVE) App.addListener("resume", () => { checkUpdate(false); setTimeout(countMe, 6000); });  // count a return to the app too (still once a day)
+  setTimeout(seasonBadge, 5000);
+  if (NATIVE) App.addListener("resume", () => { checkUpdate(false); setTimeout(seasonBadge, 2000); setTimeout(countMe, 6000); });  // count a return to the app too (still once a day)
   if (!NATIVE) document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(countMe, 6000); });
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(boot, 300)); else setTimeout(boot, 300);
