@@ -1,21 +1,23 @@
 # Two on the Couch
 
-**Stop scrolling, start watching.** A free, open-source Android app for couples who watch shows together and can never decide what's next.
+**Stop scrolling, start watching.** A free, open-source Android app for couples who watch shows and films together and can never decide what's next.
 
 Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) account and turns it into one simple evening screen:
 
 - **Keep watching**: every show you're in the middle of, with the next episode one tap away. Check it off and it goes straight to Trakt.
 - **Tonight's pick**: one recommendation for the two of you (or for one of you), with a reason why, the streaming service, a trailer and the expected score for each of you.
 - **Pick together**: both swipe yes or no through a short stack of recommendations. Both say yes, it's a match.
+- **Films too**: tap Films at the top to pick, rate and track films together. Filter by mood or length, watch the trailer and see where it's streaming. Films also work without Trakt.
 - **Coming up**: when the shows you follow come back, and a notification at 17:30 on days a new episode is out (also with the app closed).
 - **Us**: rate the shows you watched (0 to 4, each of you), see where you agree and disagree, your watch time per month, and how well the app predicts your taste.
 - **Discover**: search all of Trakt, see what's trending, keep a shared watchlist.
 - **New to Trakt?** Import your Netflix viewing history (Settings → Data) and rate about 10 shows in a quick starter round, and the picks are personal from day one.
-- Little things: "Previously on" (a spoiler-free recap of the last episode you saw), pause a show, a score prompt after a season finale, light/dark theme, text size, five app icons, English and Dutch.
+- Little things: "Previously on" (a spoiler-free recap of the last episode you saw), pause a show, a score prompt after a season finale, light/dark theme, text size, ten app icons, English and Dutch.
 
 ## How it works
 
 - **Trakt** is the source of truth: watch history, check-offs and the watchlist all live in your own Trakt account. Share one Trakt account, or each link your own: switch on *We each have our own Trakt account* under Your couch and check-offs go to both accounts, while recommendations skip what either of you has seen.
+- **Films** use the same couch and the same four tabs. With Trakt linked, the films you check off and your film watchlist go there too; without it, they stay on your phone or your couch.
 - **TMDB** adds streaming services for your country (or the big markets combined, if you travel), runtimes, keywords, trailers and artwork.
 - **Recommendations** are computed on the phone: related shows from Trakt, overlap in themes and creators, genre preference and quality, tuned per person on your own scores.
 - **Your couch** (optional): two phones share scores, check-offs and swipes through a "couch" in Firebase. You sign in anonymously; your partner joins with an 8-character code. No account, no email, no names on the server. See [PRIVACY.md](PRIVACY.md).
@@ -47,6 +49,7 @@ Project layout:
 | Path | What |
 |---|---|
 | `web/` | the screen: `body.html`, `theme.css`, `app.js`, the recommendation model `model3.js`, `i18n.js` |
+| `films/` | films: `core.js` the data, `app.js` the screens |
 | `src/engine.js` | everything that talks to Trakt and TMDB |
 | `src/shim.js` | the app layer: storage, couch (Firebase), notifications, settings, welcome flow, updates |
 | `src/runner.js` | background check for new episodes |

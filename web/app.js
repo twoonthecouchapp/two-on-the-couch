@@ -20,7 +20,13 @@ const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return fa
 let PAUSED=new Set(),MON=null,W=[],C=[],byId=new Map(),gen="",META={},RW={},mAt="",EP={},EPAT=0,TICKS=[],FRESH={at:0,items:{}};
 const S={names:{a:lsGet("totc.nameA",tx("Partner 1")),b:lsGet("totc.nameB",tx("Partner 2"))},r:{a:{},b:{}},skip:{a:new Set(),b:new Set(),s:new Set()},services:null,wl:new Map()};
 const UI={tab:"tonight",filter:"todo",q:"",rateN:30,who:"s",recN:12,tWho:lsGet("totc.tWho","s"),tTime:+lsGet("totc.tTime","0"),tMood:lsGet("totc.tMood","alles"),tAll:false,tPage:0,recMine:true,svcOpen:false};
-let db=null, snapAt="", liveRatings=false;
+let KIND="series"; // or "films"
+let liveRatings=false; // are the scores in yet? Until then: no "0 rated"
+/* Opening the shared couch takes a second or two. Whatever you tap before that waits for it */
+const dbReady=window.SAApp.db();
+const later=p=>({path:p,id:p.split("/").pop(),set:async d=>(await dbReady).doc(p).set(d),merge:async d=>(await dbReady).doc(p).merge(d),delete:async()=>(await dbReady).doc(p).delete()});
+const newId=()=>{const a="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";return[...crypto.getRandomValues(new Uint32Array(20))].map(x=>a[x%62]).join("");};
+let db={doc:later,collection:c=>({doc:id=>later(c+"/"+(id||newId()))})};
 
 /* ---------- opslag ---------- */
 const chains=new Map();
@@ -51,27 +57,38 @@ function saveServices(){
   const ref=db.doc("meta/services");
   queue(ref.path,()=>ref.set({list:S.services||[],at:Date.now()}));
 }
+/* what is stored: [take it in, draw it] */
+const LIVE={
+  "meta/services":[s=>{const d=s.exists?s.data():null;if(d||SNAP)S.services=d&&Array.isArray(d.list)?d.list:null;svcFix();},()=>{renderTonight();renderRecs();renderSvcCard();}],
+  ratings:[q=>{const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&(x.p==="a"||x.p==="b")&&Number.isInteger(x.id)&&Number.isInteger(x.s)&&x.s>=-1&&x.s<=4)r[x.p][x.id]=x.s;} // only real scores: this comes from the other phone
+    S.r=r;liveRatings=true;},()=>{renderHead();renderRate();renderStart();scheduleRetune();}],
+  ticks:[q=>{TICKS=q.docs.map(d=>({id:d.id,...d.data()})).filter(t=>[t.sid,t.s,t.e,t.at].every(Number.isFinite));},()=>{renderTonight();renderRate();maybeSync(false);}],
+  "meta/fresh":[s=>{if(s.exists){const d=s.data();const it={};for(const k in d.items||{}){const x=d.items[k]||{};it[k]={la:(Array.isArray(x.la)?x.la:[0,0]).map(n=>+n||0),nx:/^\d{4}-\d\d-\d\d$/.test(x.nx)?x.nx:null};}FRESH={at:+d.at||0,items:it};}},()=>{renderTonight();renderRate();}],
+  watch:[q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.sid)m.set(x.sid,{...x,id:d.id});}S.wl=m;},()=>{invalidateRec&&invalidateRec();renderRecs();renderTonight();renderSvcCard();if(UI.tab==="find")renderFind();maybeSync(false);}],
+  paused:[q=>{PAUSED=new Set(q.docs.map(d=>+(d.data()||{}).sid).filter(Boolean));},()=>renderTonight()],
+  swipe:[q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.id&&(x.p==="a"||x.p==="b"))m.set(x.p+"_"+x.id,x);}SW.votes=m;},()=>{renderMatches();if(!$("#sw").hidden)swRender(true);}],
+  skips:[q=>{const k={a:new Set(),b:new Set(),s:new Set()};for(const d of q.docs){const x=d.data();if(x&&k[x.p])k[x.p].add(x.id);}S.skip=k;},()=>{renderRecs();renderTonight();}],
+};
+/* On a couch the last known state is kept on this phone and shown at once when the app opens; the couch itself follows a moment later.
+   Only to look at: what goes to Trakt or the couch never comes from here */
+const hidNow=()=>{try{return(JSON.parse(localStorage.getItem("totc.hh"))||{}).hid||null;}catch(e){return null}};
+const came=new Set();let SNAP=null,snapT=null;const KEEP={};
+function fromSnap(){
+  let x=null;try{x=JSON.parse(localStorage.getItem("totc.snap"));}catch(e){}
+  if(!x||!x.d||x.hid!==hidNow())return;
+  SNAP=x.d;
+  for(const p in LIVE){const v=x.d[p];if(!v||came.has(p))continue;
+    try{LIVE[p][0](p.includes("/")?{exists:true,data:()=>v}:{docs:v.map(([id,d])=>({id,data:()=>d}))});}catch(e){console.warn("snap",p,e);}}
+}
+const saveSnap=()=>{clearTimeout(snapT);snapT=null;const hid=hidNow();if(hid&&hid===KEEP.hid)lsSet("totc.snap",JSON.stringify(KEEP));};
+addEventListener("pagehide",()=>{if(snapT)saveSnap();});
 async function initDb(){
-  db=await window.SAApp.db();
-  db.doc("meta/services").onSnapshot(s=>{if(s.exists){const d=s.data();S.services=Array.isArray(d.list)?d.list:null;svcFix();}renderTonight();renderRecs();renderSvcCard();},()=>{});
-  db.collection("ratings").onSnapshot(q=>{
-    const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&(x.p==="a"||x.p==="b")&&Number.isInteger(x.id)&&Number.isInteger(x.s)&&x.s>=-1&&x.s<=4)r[x.p][x.id]=x.s;} // only real scores: this comes from the other phone
-    S.r=r;liveRatings=true;renderHead();renderRate();renderStart();scheduleRetune();
-  },e=>{toast(tx("Lost the connection to your shared space. Restart the app."))});
-  db.collection("ticks").onSnapshot(q=>{
-    TICKS=q.docs.map(d=>({id:d.id,...d.data()})).filter(t=>[t.sid,t.s,t.e,t.at].every(Number.isFinite));renderTonight();renderRate();maybeSync(false);
-  },()=>{});
-  db.doc("meta/fresh").onSnapshot(s=>{if(s.exists){const d=s.data();const it={};for(const k in d.items||{}){const x=d.items[k]||{};it[k]={la:(Array.isArray(x.la)?x.la:[0,0]).map(n=>+n||0),nx:/^\d{4}-\d\d-\d\d$/.test(x.nx)?x.nx:null};}FRESH={at:+d.at||0,items:it};renderTonight();renderRate();}},()=>{});
-  db.collection("watch").onSnapshot(q=>{
-    const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.sid)m.set(x.sid,{...x,id:d.id});}
-    S.wl=m;invalidateRec&&invalidateRec();renderRecs();renderTonight();renderSvcCard();if(UI.tab==="find")renderFind();maybeSync(false);
-  },()=>{});
-  db.collection("paused").onSnapshot(q=>{PAUSED=new Set(q.docs.map(d=>+(d.data()||{}).sid).filter(Boolean));renderTonight();},()=>{});
-  db.collection("swipe").onSnapshot(q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.id&&(x.p==="a"||x.p==="b"))m.set(x.p+"_"+x.id,x);}SW.votes=m;renderMatches();if(!$("#sw").hidden)swRender(true);},()=>{});
-  db.collection("skips").onSnapshot(q=>{
-    const k={a:new Set(),b:new Set(),s:new Set()};for(const d of q.docs){const x=d.data();if(x&&k[x.p])k[x.p].add(x.id);}
-    S.skip=k;renderRecs();renderTonight();
-  },()=>{});
+  db=await dbReady;
+  if(db.kind==="shared"){KEEP.hid=hidNow();KEEP.d={...SNAP};}else try{localStorage.removeItem("totc.snap");}catch(e){}
+  for(const p in LIVE){const doc=p.includes("/"),[take,draw]=LIVE[p];
+    (doc?db.doc(p):db.collection(p)).onSnapshot(s=>{came.add(p);take(s);draw();
+      if(KEEP.d){if(!doc)KEEP.d[p]=s.docs.map(d=>[d.id,d.data()]);else if(s.exists)KEEP.d[p]=s.data();else delete KEEP.d[p];if(!snapT)snapT=setTimeout(saveSnap,1500);}
+    },p==="ratings"?()=>toast(tx("Lost the connection to your shared space. Restart the app.")):()=>{});}
 }
 
 /* ---------- funny lines while refreshing ---------- */
@@ -166,7 +183,7 @@ async function renderRecap(id){
   const e=effEP(id);const last=(e&&e[4])||s.lw;const days=daysSince(last);
   const pz=PAUSED.has(id);
   box.hidden=false;
-  box.innerHTML='<div class="rtop"><span>'+tx("Last watched:")+' <b>'+epCode(far)+'</b>'+(days<9000?' · '+(days===0?tx("today"):days===1?tx("yesterday"):tx("{n} days ago",{n:days})):"")+'</span><button class="linkbtn" type="button" data-pause="'+id+'">'+(pz?tx("Resume"):tx("Pause"))+'</button></div><div id="recapTxt"></div>';
+  box.innerHTML='<div class="rtop"><span>'+tx("Last watched:")+' <b>'+epCode(far)+'</b>'+(days<9000?' · '+(days===0?tx("today"):days===1?tx("yesterday"):tx("{n} days ago",{n:days})):"")+'</span><button class="linkbtn" type="button" data-pause="'+id+'">'+(pz?tx("Resume"):tx("Pause"))+'</button></div>'+(window.SAApp&&SAApp.demo&&SAApp.demo()?'<p class="small muted">'+esc(tx("Demo: {a} and {b} have already watched this.",{a:S.names.a,b:S.names.b}))+'</p>':'')+'<div id="recapTxt"></div>';
   const meta=META[id]||{};
   if(!window.SARecap||!meta.tm)return;
   const r=await window.SARecap(meta.tm,far[0],far[1]);if(EPS.sid!==id||!r||!r.text)return;
@@ -380,7 +397,8 @@ function renderNames(){
   const i=initials();$("#iniA").textContent=i.a;$("#iniB").textContent=i.b;
 }
 function renderHead(){
-  for(const p of["a","b"]){const n=W.filter(s=>s.id in S.r[p]).length;$("#stat"+p.toUpperCase()).textContent=n+"/"+W.length;}
+  if(films()){SAFilms.head();return}
+  for(const p of["a","b"]){const n=W.filter(s=>s.id in S.r[p]).length;$("#stat"+p.toUpperCase()).textContent=liveRatings?n+"/"+W.length:"–";}
   fitTitle();
 }
 /* the title shrinks until it fits next to the counters (narrow phones, large text, three-digit counts) */
@@ -602,7 +620,7 @@ function renderTaste(){
   for(const p of["a","b"]){const t=MD&&MD.tuned[p];
     if(!t||t.hit==null){acc+='<div class="accrow"><b>'+esc(nm[p])+'</b><span class="empty">'+tx("Not enough scores to measure yet.")+'</span></div>';continue;}
     let dots='<span class="dots15 '+p+'" aria-hidden="true">';for(let i=0;i<15;i++)dots+='<i class="'+(i<t.hit?"on":"")+'"></i>';dots+='</span>';
-    acc+='<div class="accrow"><span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>'+esc(nm[p])+'</b>'+dots+'<b class="num">'+tx("{n}/15 right",{n:t.hit})+'</b></span></div>';}
+    acc+='<div class="accrow"><span class="acchead"><b>'+esc(nm[p])+'</b><b class="num">'+tx("{n}/15 right",{n:t.hit})+'</b></span>'+dots+'</div>';}
   $("#acc").innerHTML=acc+'<p class="small muted">'+tx("Of the 15 shows the app rates highest, how many actually got a 3 or 4. Guessing would give about {n}.",{n:Math.round(((MD&&MD.tuned.a&&MD.tuned.a.base)||0.4)*15)})+'</p>';
   const pairLi=s=>'<li><span>'+esc(s.t)+'</span><span class="pair num"><span class="pa">'+who("a")+S.r.a[s.id]+'</span> · <span class="pb">'+who("b")+S.r.b[s.id]+'</span></span></li>';
   const fans=both.filter(s=>S.r.a[s.id]>=3&&S.r.b[s.id]>=3).sort((x,y)=>(S.r.b[y.id]+S.r.a[y.id])-(S.r.b[x.id]+S.r.a[x.id])).slice(0,8);
@@ -802,7 +820,7 @@ function qrBuild(){
   QR.queue=q.map(s=>s.id);QR.i=0;QR.done=0;}
 function renderStart(){
   const el=$("#startCard");if(!el)return;
-  const me=QR.me,need=W.length>=3&&startNeed(me)>0;
+  const me=QR.me,need=liveRatings&&W.length>=3&&startNeed(me)>0;
   el.hidden=!need;if(!need)return;
   const t=startTarget();
   el.innerHTML='<div class="sc-txt"><strong>'+esc(tx("Rate {n} shows for better picks",{n:t}))+'</strong><span class="small muted">'+esc(tx("{name}: {i} of {n} rated. Takes about a minute.",{name:S.names[me],i:Math.min(t,rated(me)),n:t}))+'</span></div>'+
@@ -891,15 +909,16 @@ document.addEventListener("click",e=>{
   if(b.dataset.qv!==undefined){const id=QR.queue[QR.i];if(b.dataset.qv!=="skip"){setScore(QR.me,id,+b.dataset.qv);QR.done++;}QR.i++;qrRender();return}
   if(b.id==="emGear"){openSettings(true);return}
   if(b.dataset.tabgo){setTab(b.dataset.tabgo);return}
+  if(b.dataset.kind){setKind(b.dataset.kind);return}
   if(b.id==="gear"){openSettings(!settingsOpen());return}
-  if(b.id==="setClose"){openSettings(false);return}
+  if(b.id==="setClose"){openSettings(false);if(films())SAFilms.draw();return}
 });
 document.addEventListener("keydown",e=>{if(!$("#qr").hidden){if(e.key==="Escape")qrClose();else if(/^[0-4]$/.test(e.key)){const b=document.querySelector('[data-qv="'+e.key+'"]');if(b)b.click();}}});
 $("#tAll").addEventListener("change",e=>{UI.tAll=e.target.checked;UI.tPage=0;UI.tSel=null;renderTonight();});
 $("#recMine").addEventListener("change",e=>{UI.recMine=e.target.checked;renderRecs();});
 $("#namesForm").addEventListener("submit",e=>{e.preventDefault();
   
-  const a=$("#inA").value.trim()||tx("Partner 1"),b=$("#inB").value.trim()||tx("Partner 2");S.names={a,b};const ok=lsSet("totc.nameA",a)&&lsSet("totc.nameB",b);renderAll();showSave(ok?tx("Saved"):tx("Saving failed. Please try again."));
+  const a=$("#inA").value.trim()||tx("Partner 1"),b=$("#inB").value.trim()||tx("Partner 2");S.names={a,b};const ok=lsSet("totc.nameA",a)&&lsSet("totc.nameB",b);renderAll();if(films())SAFilms.draw();showSave(ok?tx("Saved"):tx("Saving failed. Please try again."));
 });
 let qt;$("#q").addEventListener("input",e=>{clearTimeout(qt);qt=setTimeout(()=>{UI.q=e.target.value;UI.rateN=30;renderRate();},150)});
 /* ---------- Ontdek: zoeken in heel Trakt ---------- */
@@ -971,15 +990,23 @@ $("#findForm").addEventListener("submit",e=>{e.preventDefault();const q=$("#find
   if(!q.value.trim()&&!FINDQ){q.focus();return;} // nothing typed: go to the field instead of doing nothing
   q.blur();runFind(q.value);});
 const TABS=["tonight","rate","recs","find"];
-function setTab(id){if(settingsOpen())openSettings(false);UI.tab=id;for(const t of document.querySelectorAll('[role="tab"]')){const on=t.getAttribute("aria-controls")===id;t.setAttribute("aria-selected",on);$("#"+t.getAttribute("aria-controls")).hidden=!on;}
-  lsSet("totc.tab",id);window.scrollTo({top:0});if(id==="find"&&FINDQ===null)runFind("");}
+function setTab(id){if(settingsOpen())openSettings(false);UI.tab=id;for(const t of document.querySelectorAll('[role="tab"]')){const on=t.getAttribute("aria-controls")===id;t.setAttribute("aria-selected",on);$("#"+t.getAttribute("aria-controls")).hidden=!on||films();}
+  lsSet("totc.tab",id);window.scrollTo({top:0});if(films()){SAFilms.tab(id);return}if(id==="find"&&FINDQ===null)runFind("");}
+/* shows or films: the same four tabs, each with its own screens (films/app.js) */
+function films(){return KIND==="films"&&!!window.SAFilms}
+function setKind(k){KIND=k==="films"&&window.SAFilms?"films":"series";lsSet("totc.kind",KIND);document.body.classList.toggle("films",films());
+  for(const b of document.querySelectorAll("#kind button"))b.setAttribute("aria-pressed",b.dataset.kind===KIND);
+  if(!films()&&window.SAFilms)SAFilms.tab(null);renderHead();setTab(UI.tab);}
+window.SAWho=p=>who(p);
+window.SAKind={get:()=>KIND,set:setKind};
 const startTab=(location.hash||"").slice(1);
-{const lt=lsGet("totc.tab","tonight");setTab(TABS.includes(startTab)?startTab:(TABS.includes(lt)?lt:"tonight"));}
+{const lt=lsGet("totc.tab","tonight");KIND=lsGet("totc.kind","series");if(TABS.includes(startTab))KIND="series";setKind(KIND);setTab(TABS.includes(startTab)?startTab:(TABS.includes(lt)?lt:"tonight"));}
 
+const showPage=()=>{if(lsGet("totc.welcomed",""))document.body.style.visibility="";};
 fetch("shows.json").then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
-  unpack(d);HP=new Set(d.hp||[]);
-  $("#foot").innerHTML=esc(gen?tx("Data from Trakt, fetched {date}. Streaming services, runtimes and themes from TMDB. {w} watched shows, {c} candidates.",{date:dateNL(gen),w:W.length,c:C.length}):"")+'<span class="attrib">'+tx("Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.")+'</span>';
-  renderAll();
-}).catch(()=>{$("#rateList").innerHTML='<div class="note">'+tx("Couldn't load the list of shows. Restart the app.")+'</div>';});
+  unpack(d);HP=new Set(d.hp||[]);fromSnap();
+  $("#foot").innerHTML='<span class="fshows">'+esc(gen?tx("Data from Trakt, fetched {date}. Streaming services, runtimes and themes from TMDB. {w} watched shows, {c} candidates.",{date:dateNL(gen),w:W.length,c:C.length}):"")+'</span><span class="attrib">'+tx("Two on the Couch uses Trakt but is not endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.")+'</span>';
+  renderAll();showPage();
+}).catch(()=>{showPage();$("#rateList").innerHTML='<div class="note">'+tx("Couldn't load the list of shows. Restart the app.")+'</div>';});
 initDb();
 })();

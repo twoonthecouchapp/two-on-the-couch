@@ -1,0 +1,53 @@
+/* films: only what web/theme.css doesn't have */
+.fbody{display:grid;gap:12px;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto!important;min-height:0;align-content:start}
+.fbody .ftop{display:flex;gap:14px}
+.fbody .ftop .poster{width:104px;height:156px}
+.fbody .ftop .info{display:grid;gap:6px;align-content:start;min-width:0}
+.noposter{display:grid;place-items:center;border-radius:10px;background:var(--raise);color:var(--faint);flex:none;box-shadow:0 0 0 1px var(--line)}
+.noposter svg{width:34%;max-width:40px}
+.swfoot{display:grid;gap:4px;max-width:520px;width:100%;margin:0 auto}
+.swlinks{display:flex;justify-content:space-between;min-height:44px}
+.swlinks button{border:0;background:none;color:var(--muted);font:inherit;font-size:.875rem;font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:10px 4px;min-height:44px}
+.qr.sw .swcard .tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.pv.cin{background:var(--b-soft);color:var(--fg)}
+.pv.sn{background:none;border:1px solid var(--line);color:var(--fg)}
+.rail .pcard .tick{min-height:36px}
+#f-rails{display:grid;gap:18px}
+#f-rails:empty{display:none}
+.qtell{border:1px solid var(--glow);background:var(--glow-soft);border-radius:16px;padding:18px;display:grid;gap:10px;text-align:left}
+.qtell .btn{justify-self:stretch;min-height:46px}
+.mini li .linkbtn{padding:8px 0}
+#f-findMode button{padding-inline:6px;font-size:.8125rem}
+@media (max-width:340px){#f-findMode button{font-size:.75rem;padding-inline:2px}}
+#f-findMode{overflow-x:auto;scrollbar-width:none}
+#f-findMode button{flex:1 0 auto;overflow:visible}
+.rhd{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.rhd h3{min-width:0}
+.rhd .rank{align-self:center}
+.qr.sw .swcard .score{justify-content:center}
+#f-findNote:empty,#f-rateCount:empty{display:none}
+#f-swMe,#f-qMe{min-width:8em}
+
+/* series or films, above every tab */
+.seg.kind{margin:0 0 12px}
+body.insettings .seg.kind{display:none}
+body.films #foot .fshows{display:none}
+#films{display:block}
+#films[hidden]{display:none}
+#films .mini{grid-template-columns:minmax(0,1fr)}
+#f-note:empty,#f-swMatches:empty,#f-alts:empty{display:none}
+.empty-card.small{font-size:.875rem;padding:12px 14px}
+.hero .btn,#films .startcard .btn{min-height:40px}
+#f-swProg,#f-qProg{white-space:nowrap;flex:0 0 auto}
+#f-rFilter button{padding:8px 12px;flex:0 0 auto}
+#f-rate details.fold{margin-bottom:10px}
+#f-rate .panel{overflow-wrap:anywhere}
+#f-tWho .dot.b{margin-right:6px}
+#f-finPicks{display:grid;gap:12px}
+@media (max-width:440px){#films .filterbtn #f-fCount,#f-tWho .dot{display:none}}
+#f-mNote{margin:4px 0 14px;min-height:1.4em}
+#f-statKpis{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
+@media (min-width:620px){#f-statKpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+#filmSet{display:grid;gap:10px;min-width:0}
+@media (max-width:350px){#f-swMe,#f-qMe{min-width:0}.qr .qhead{gap:6px}}
+.finfilm{display:flex;gap:12px;align-items:center}

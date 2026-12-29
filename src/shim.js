@@ -7,7 +7,7 @@
 import {initializeApp} from "firebase/app";
 import {initializeAuth, indexedDBLocalPersistence, signInAnonymously, onAuthStateChanged, connectAuthEmulator} from "firebase/auth";
 import {initializeFirestore, persistentLocalCache, connectFirestoreEmulator, getDoc, doc as fdoc, collection as fcol, onSnapshot as fsnap, setDoc, deleteDoc, getDocs, writeBatch, increment} from "firebase/firestore";
-import {Capacitor, CapacitorHttp, registerPlugin} from "@capacitor/core";
+import {Capacitor, CapacitorHttp, SystemBars, registerPlugin} from "@capacitor/core";
 import {LocalNotifications} from "@capacitor/local-notifications";
 import {App} from "@capacitor/app";
 import {Share} from "@capacitor/share";
@@ -59,6 +59,7 @@ const ls = {
   set(k, v) {
     const put = () => { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; };
     try { return put(); } catch (e) {}
+    try { if (k !== "totc.f.films") { localStorage.removeItem("totc.f.films"); return put(); } } catch (e) {} // film data can be fetched again too
     try { if (k !== "totc.hist") localStorage.removeItem("totc.hist"); return put(); } catch (e) { console.warn("storage full?", e); return false; }
   },
 };
@@ -114,8 +115,9 @@ function localDb() {
     collection: c => ({path: c,
       doc: id => ref(c + "/" + (id || Math.random().toString(36).slice(2, 12) + Date.now().toString(36))),
       onSnapshot(fn) { const run = () => fn({docs: docsOf(c)}); subs.add(run); setTimeout(run, 0); return () => subs.delete(run); }}),
+    async bulk(rows) { for (const [p, d] of rows) all[p] = {...(all[p] || {}), ...d}; save(); }, // many at once: store only once
     async dump() { return all; },
-    async getAll(c) { return docsOf(c).map(d => ({id: d.id, ...d.data()})); },
+    async getAll(c) { return docsOf(c).map(d => ({id: d.id, ...d.data(), key: d.id})); }, // key: where it is stored; a score has an id of its own (the show)
   };
 }
 
@@ -154,8 +156,10 @@ function fireDb(hid) {
     doc: ref,
     collection: c => ({path: c,
       doc: id => ref(c + "/" + (id || fdoc(fcol(fs, base + c)).id)),
-      onSnapshot: (fn, err) => fsnap(fcol(fs, base + c), s => fn({docs: s.docs.map(d => ({id: d.id, data: () => d.data()}))}), err)}),
-    async getAll(c) { const s = await getDocs(fcol(fs, base + c)); return s.docs.map(d => ({id: d.id, ...d.data()})); },
+      // meta: also say when what came from this phone's copy has been confirmed by the server (cached: not yet)
+      onSnapshot: (fn, err, meta) => fsnap(fcol(fs, base + c), {includeMetadataChanges: !!meta}, s => fn({cached: !!(s.metadata && s.metadata.fromCache), docs: s.docs.map(d => ({id: d.id, data: () => d.data()}))}), err)}),
+    async bulk(rows) { for (let i = 0; i < rows.length; i += 400) { const b = writeBatch(fs); for (const [p, d] of rows.slice(i, i + 400)) b.set(fdoc(fs, base + p), d, {merge: true}); await b.commit(); } },
+    async getAll(c) { const s = await getDocs(fcol(fs, base + c)); return s.docs.map(d => ({id: d.id, ...d.data(), key: d.id})); }, // key: where it is stored; a score has an id of its own (the show)
   };
 }
 async function waitAuth() {
@@ -173,8 +177,9 @@ const swapP = p => p === "a" ? "b" : p === "b" ? "a" : p;
 function swapLetters(all) {
   const out = {};
   for (const [k, d] of Object.entries(all)) {
-    const m = /^(ratings|skips|swipe)\/([ab])_(.+)$/.exec(k);
+    const m = /^((?:film_)?(?:ratings|skips|swipe))\/([ab])_(.+)$/.exec(k);
     if (m) out[`${m[1]}/${swapP(m[2])}_${m[3]}`] = {...d, p: swapP(m[2])};
+    else if (d && k.startsWith("film_ticks/")) { const x = {...d}; delete x.a; delete x.b; if ("a" in d) x.b = d.a; if ("b" in d) x.a = d.b; for (const f of ["by", "imp"]) if (x[f]) x[f] = swapP(x[f]); out[k] = x; } // who has seen the film
     else if (d && /^(ticks|watch)\//.test(k)) { const x = {...d}; for (const f of ["by", "ph"]) if (x[f]) x[f] = swapP(x[f]); out[k] = x; }
     else out[k] = d;
   }
@@ -234,8 +239,10 @@ async function joinHousehold(raw, want) {
     seat = free[0];
     if (seat !== first) { await within(deleteDoc(join)); await sit(seat); }
   }
+  // the phones may have been switched since the couch started (see "whose phone")
+  const flip = !!((await within(getDoc(fdoc(fb.fs, `households/${hid}/meta/couch`)))).data() || {}).flip; if (flip) seat = swapP(seat);
   const all = localFor(seat); await copyToCouch(hid, await joinRows(hid, seat, all));
-  enterCouch({hid, code, seat}, all);
+  enterCouch({hid, code, seat, flip}, all);
 }
 /* what comes along when joining: your own scores, hidden shows and swipes (the newest wins), and check-offs. What you filled in here for your partner
    stays behind: they have their own. After leaving and coming back to the same couch, only what is new since then. */
@@ -243,8 +250,14 @@ async function joinRows(hid, seat, all) {
   const moved = ls.get("totc.moved"), since = moved && moved.hid === hid ? moved.at : 0, has = {}, rows = [];
   for (const [k, d] of Object.entries(all)) {
     const [c, id] = k.split("/"); if (!d || !id) continue;
-    const own = ["ratings", "skips", "swipe"].includes(c) && id.startsWith(seat + "_"), both = c === "paused" || c === "watch" || (c === "skips" && id.startsWith("s_"));
+    const own = ["ratings", "skips", "swipe", "film_ratings", "film_skips", "film_swipe"].includes(c) && id.startsWith(seat + "_"), both = c === "paused" || c === "watch" || c === "film_watch" || (c === "skips" && id.startsWith("s_"));
     if (c === "ticks") { rows.push([k, d]); continue; }
+    if (c === "film_ticks") { // seen by you; what the couch knows about your partner stays
+      if (!d[seat] || (since && (d.at || 0) <= since)) continue;
+      if (!has[c]) has[c] = new Map((await within(getDocs(fcol(fb.fs, `households/${hid}/${c}`)))).docs.map(x => [x.id, x.data()]));
+      const o = has[c].get(id), w = d.w > 0 && !(o && o.w > 0) ? {w: d.w} : null; // the date you watched it comes along
+      if (!o || !o[seat] || w) rows.push([k, {...(o || {id: d.id, at: d.at || Date.now()}), [seat]: 1, ...w}]); continue;
+    }
     if (!own && !both) continue;
     if (c !== "watch" && since && (d.at || 0) <= since) continue;
     if (!has[c]) has[c] = new Map((await within(getDocs(fcol(fb.fs, `households/${hid}/${c}`)))).docs.map(x => [x.id, x.data()]));
@@ -255,16 +268,16 @@ async function joinRows(hid, seat, all) {
 /* on this phone right away; the server hears it now, or later when there is no connection */
 async function leaveHousehold() {
   const hh = ls.get("totc.hh"); if (!hh) return;
-  ls.set("totc.hh", null); DB = null;
+  ls.set("totc.hh", null); ls.set("totc.snap", null); ls.set("totc.f.snap", null); DB = null;
   try { await within((async () => { const u = await signedIn(); const b = `households/${hh.hid}`;
-    const d = [deleteDoc(fdoc(fb.fs, `${b}/meta/seen_${hh.seat}`)).catch(() => {}), deleteDoc(fdoc(fb.fs, `${b}/joins/${u.uid}`))]; await Promise.all(d); })(), 5000); } catch (e) { console.warn(e); }
+    const d = [...["seen_", "can_"].map(x => deleteDoc(fdoc(fb.fs, `${b}/meta/${x}${hh.seat}`)).catch(() => {})), deleteDoc(fdoc(fb.fs, `${b}/joins/${u.uid}`))]; await Promise.all(d); })(), 5000); } catch (e) { console.warn(e); }
 }
 /* remove the whole couch from the server, for both phones: all data, the invite code, the couch and its members */
 async function dissolveHousehold() {
   const hh = ls.get("totc.hh"); if (!hh) return;
   const u = await within(signedIn()); const base = "households/" + hh.hid, codeRef = fdoc(fb.fs, "codes/" + hh.code);
   if ((await within(getDoc(codeRef))).exists()) await within(deleteDoc(codeRef)); // already gone after a try that broke off. First, so nothing is half deleted if the server doesn't allow it; nobody can join after this
-  for (const c of ["ratings", "ticks", "watch", "skips", "paused", "swipe", "meta"]) {
+  for (const c of ["ratings", "ticks", "watch", "skips", "paused", "swipe", "film_ratings", "film_ticks", "film_watch", "film_skips", "film_swipe", "meta"]) {
     const docs = (await within(getDocs(fcol(fb.fs, base + "/" + c)))).docs;
     for (let i = 0; i < docs.length; i += 400) { const b = writeBatch(fb.fs); docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await within(b.commit()); }
   }
@@ -273,7 +286,7 @@ async function dissolveHousehold() {
   joins.filter(d => d.id !== u.uid).forEach(d => b.delete(d.ref));
   b.delete(fdoc(fb.fs, base)); b.delete(fdoc(fb.fs, `${base}/joins/${u.uid}`));
   await within(b.commit());
-  ls.set("totc.hh", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); DB = null;
+  ls.set("totc.hh", null); ls.set("totc.snap", null); ls.set("totc.f.snap", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); DB = null;
 }
 function setSeat(seat) { try { localStorage.setItem("totc.me", seat); } catch (e) {} }
 let DB = null;
@@ -284,7 +297,7 @@ async function getDb() {
     try { await signedIn();
       // the couch may have been deleted by the partner: then go back to this phone's own storage
       try { const h = await getDoc(fdoc(fb.fs, "households/" + hh.hid)); if (!h.exists() && !h.metadata.fromCache) throw {code: "permission-denied"}; }
-      catch (e) { if (e && e.code === "permission-denied") { ls.set("totc.hh", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); setTimeout(() => toastApp(tx("Your couch was deleted, with the scores in it. What you score from now on stays on this phone.")), 1500); DB = localDb(); return DB; } }
+      catch (e) { if (e && e.code === "permission-denied") { ls.set("totc.hh", null); ls.set("totc.snap", null); ls.set("totc.f.snap", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); setTimeout(() => toastApp(tx("Your couch was deleted, with the scores in it. What you score from now on stays on this phone.")), 1500); DB = localDb(); return DB; } }
       DB = fireDb(hh.hid); return DB; } catch (e) { console.warn("Firebase", e); }
   }
   DB = localDb(); return DB;
@@ -308,7 +321,7 @@ async function copyToCouch(hid, rows) {
     const b = writeBatch(fb.fs);
     for (const [p, d] of rows.slice(i, i + 400)) {
       let x = d;
-      if (p.startsWith("ratings/")) { const s = wholeScore(d && d.s), id = +(d && d.id); if (s === null || !Number.isInteger(id)) continue; x = {...d, id, s}; } // one odd score would make Firebase refuse them all
+      if (/^(film_)?ratings\//.test(p)) { const s = wholeScore(d && d.s), id = +(d && d.id); if (s === null || !Number.isInteger(id)) continue; x = {...d, id, s}; } // one odd score would make Firebase refuse them all
       b.set(fdoc(fb.fs, `households/${hid}/${p}`), x);
     }
     await within(b.commit(), 30000);
@@ -344,18 +357,46 @@ async function runRefresh(full) {
   } finally { busy = false; }
 }
 /* ---------- separate Trakt accounts on one couch ----------
-   meta/couch   {sep}                         true = each partner has their own Trakt account
+   meta/couch   {sep, flip}                   sep: true = each partner has their own Trakt account
    meta/seen_a, meta/seen_b {slug, at, w}     per partner: watched shows and how far ("S:E:date"), only show numbers
    With sep on, a check-off stays open until both accounts have it (ticks/x.to = {traktUser: time}). */
 let couchReady = null;
 const sepOn = () => !!ls.get("totc.sep") && !!ls.get("totc.hh");
 const partnerSeat = () => { const hh = ls.get("totc.hh"); return hh && hh.seat === "b" ? "a" : "b"; };
+/* ---------- whose phone is this? ----------
+   The one who starts a couch gets seat a, the one who joins seat b, whatever names you fill in later. Wrong way round? Then meta/couch.flip switches both phones:
+   each phone keeps the flip it last followed (totc.hh.flip) and changes seat when the couch says otherwise, also when it was off at that moment.
+   meta/can_a, meta/can_b: that phone knows how to switch (1.4.1 and later). Two phones on one seat could both send the same check-off to Trakt. */
+const CAN = {a: false, b: false};
+let flipT = null;
+function followFlip(flip) {
+  const hh = ls.get("totc.hh"); clearTimeout(flipT); if (!hh || !!hh.flip === flip) return;
+  if (document.querySelector(".sheet:not([hidden]),.qr:not([hidden])")) { flipT = setTimeout(() => followFlip(flip), 1000); return; } // someone is giving a score: after that
+  const seat = swapP(hh.seat);
+  if (!ls.set("totc.hh", {...hh, seat, flip})) return;
+  if ((ls.get("totc.own") || "a") !== seat) { const all = ls.get("totc.db"); if (all) ls.set("totc.db", swapLetters(all)); ls.set("totc.own", seat); } // what is only on this phone belongs to its owner
+  setSeat(seat); ls.set("totc.pseen", null); ls.set("totc.seenAt", 0); ls.set("totc.f.snap", null);
+  try { sessionStorage.setItem("totc.flipped", "1"); } catch (e) {}
+  location.reload();
+}
+async function switchPhones() {
+  const hh = ls.get("totc.hh"), db = await within(getDb()); if (!hh || db.kind !== "shared") throw new Error(tx("No connection. Check your internet and try again."));
+  const u = await within(signedIn()), others = (await within(getDocs(fcol(fb.fs, `households/${hh.hid}/joins`)))).docs.filter(d => d.id !== u.uid);
+  if (others.length && !CAN[swapP(hh.seat)]) throw new Error(tx("First update the app on the other phone and open it once. Then you can switch here."));
+  await watchQueues();
+  if ((await E.linked()) && TK.some(t => t.status === "wacht" && !mineDone(t) && Date.now() - (t.at || 0) < 6e5)) { runSync(); throw new Error(tx("A check-off is still on its way to Trakt. Try again in a minute.")); }
+  await within(db.doc("meta/couch").merge({flip: !hh.flip})); // both phones hear this, this one too
+}
 function watchCouch() {
   if (couchReady) return couchReady;
   couchReady = getDb().then(db => {
     if (db.kind !== "shared") { ls.set("totc.sep", false); return; }
-    db.doc("meta/couch").onSnapshot(s => { const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); v ? publishSeen() : unpublishSeen(); } refreshSepUI(); }, () => {});
+    const seat = (ls.get("totc.hh") || {}).seat; let told = false;
+    for (const p of ["a", "b"]) db.doc("meta/can_" + p).onSnapshot(s => { CAN[p] = !!s.exists; if (p !== seat || told) return; told = true; /* only once: a deleted couch must stay empty */ if (!s.exists) { db.doc("meta/can_" + p).set({flip: 1, at: Date.now()}).catch(() => {}); } }, () => {});
+    let known; const first = new Promise(r => { known = r; }); // know whose phone this is before anything goes to Trakt
+    db.doc("meta/couch").onSnapshot(s => { followFlip(!!(s.exists && s.data() && s.data().flip)); known(); const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); v ? publishSeen() : unpublishSeen(); if (window.SAFilms) window.SAFilms.wake(); } refreshSepUI(); }, () => {});
     db.doc("meta/seen_" + partnerSeat()).onSnapshot(s => { ls.set("totc.pseen", s.exists ? s.data() : null); refreshSepUI(); }, () => {});
+    return Promise.race([first, new Promise(r => setTimeout(r, 3000))]);
   });
   return couchReady;
 }
@@ -533,7 +574,8 @@ async function cleanup() {
     const tOld = Date.now() - 21 * 864e5, vOld = Date.now() - 30 * 864e5;
     for (const t of TK) if ((t.status === "klaar" && t.at < tOld) || (t.status !== "klaar" && (t.at || 0) < vOld)) db.doc("ticks/" + t.id).delete().catch(() => {});   // sent: after 3 weeks; never sent (no Trakt, error): after 30 days
     for (const w of WL) if (w.status === "klaar" || (w.status !== "klaar" && (w.at || 0) < vOld)) db.doc("watch/" + w.id).delete().catch(() => {});
-    for (const v of await db.getAll("swipe")) if ((v.at || 0) < vOld) db.doc("swipe/" + v.id).delete().catch(() => {});
+    for (const c of ["swipe", "film_swipe"]) for (const d of await db.getAll(c)) if ((d.at || 0) < vOld) db.doc(c + "/" + d.key).delete().catch(() => {});
+    for (const d of await db.getAll("film_watch")) if (d.off && (d.at || 0) < vOld) db.doc("film_watch/" + d.key).delete().catch(() => {});
   } catch (e) { console.warn("cleanup", e); }
 }
 
@@ -754,12 +796,15 @@ function sepInfo() {
   if (ps.slug === ls.get("totc.slug")) return tx("On, but both phones are linked to the same Trakt account. That works too.");
   return tx("On. Check-offs go to both accounts, and recommendations skip what either of you has seen.");
 }
+const nameOf = p => { try { return localStorage.getItem(p === "a" ? "totc.nameA" : "totc.nameB") || tx(p === "a" ? "Partner 1" : "Partner 2"); } catch (e) { return ""; } };
 function couchHtml(hh) {
   if (!firebaseConfig()) return `<p class="small muted">${esc(tx("Sharing isn't set up in this build, so scores stay on this phone."))}</p>`;
   if (hh) return `<p class="small muted">${esc(tx("Scores, check-offs and the watchlist are shared with your partner's phone."))}</p>
       <p>${esc(tx("Your couch code:"))} <b class="trcode sm">${esc(fmtCode(hh.code))}</b></p>
       ${ls.get("totc.keepCode") === hh.code ? `<p class="small keepcode" id="hhKeep">${esc(tx("Keep this code outside the app too, for example by sending it to yourself. With a new phone you can't get back to your scores without it."))}</p>` : ""}
       <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button><button class="btn" type="button" id="hhCopy">${esc(tx("Copy code"))}</button></div>
+      <div class="whose"><span class="small" id="hhWhoL">${esc(tx("This phone belongs to"))}</span><div class="seg" id="hhWho" role="group" aria-labelledby="hhWhoL">${["a", "b"].map(p => `<button type="button" data-who="${p}" aria-pressed="${p === hh.seat}">${esc(nameOf(p))}</button>`).join("")}</div>
+      <p class="small muted" id="hhWhoInfo" role="status">${esc(tx("Not right? Tap the other name: the other phone switches along by itself."))}</p></div>
       <label class="toggle"><input type="checkbox" id="hhSep"${ls.get("totc.sep") ? " checked" : ""}> ${esc(tx("We each have our own Trakt account"))}</label>
       <p class="small muted" id="hhSepInfo">${esc(sepInfo())}</p>
       <p class="small muted" id="hhSepMore"${ls.get("totc.sep") ? "" : " hidden"}>${esc(tx("With your own accounts, episodes you check off in the app from now on go to both accounts. What you watched before stays in your own Trakt account and isn't copied; the app shows per show who got furthest."))}</p>
@@ -793,9 +838,18 @@ function bindCouch(root, after) {
   on("hhDelete", async () => { const b = root.querySelector("#hhDelete");
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again: delete for both of you"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Delete couch"); } }, 5000); return; }
     lock(true); msg(tx("Deleting…")); try { await dissolveHousehold(); location.reload(); } catch (e) { msg(fbMsg(e)); lock(false); } });
+  let sure = false;
+  for (const b of root.querySelectorAll("#hhWho [data-who]")) b.onclick = async () => {
+    const hh = ls.get("totc.hh"), info = root.querySelector("#hhWhoInfo"); if (!hh) return;
+    const reset = () => { sure = false; info.textContent = tx("Not right? Tap the other name: the other phone switches along by itself."); };
+    if (b.dataset.who === hh.seat) return reset();
+    if (!sure) { sure = true; info.textContent = tx("Tap {name} again to switch. This phone becomes {name}'s, the other one {other}'s. Every score stays with the same name.", {name: nameOf(b.dataset.who), other: nameOf(hh.seat)}); return; }
+    sure = false; for (const x of root.querySelectorAll("#hhWho button")) x.disabled = true; info.textContent = tx("Switching…");
+    try { await switchPhones(); } catch (e) { info.textContent = fbMsg(e); } finally { for (const x of root.querySelectorAll("#hhWho button")) x.disabled = false; }
+  };
   const sep = root.querySelector("#hhSep");
   if (sep) sep.onchange = async () => {
-    const v = sep.checked; ls.set("totc.sep", v);
+    const v = sep.checked; ls.set("totc.sep", v); if (window.SAFilms) window.SAFilms.wake();
     const info = root.querySelector("#hhSepInfo"); if (info) info.textContent = sepInfo();
     const more = root.querySelector("#hhSepMore"); if (more) more.hidden = !v;
     try { const db = await getDb(); await db.doc("meta/couch").merge({sep: v}); if (v) { await publishSeen(); runSync(); } else await unpublishSeen(); }
@@ -826,8 +880,14 @@ async function openInvite(url) {
   if (!ls.get("totc.welcomed")) return;
   if (DEMO()) { toastApp(tx("The invitation is ready. Tap Use my own shows at the top to join.")); return; }
   if (tourStep) tourStep.end();
+  if (window.SAFilms) window.SAFilms.closeAll();
   for (const [box, btn] of [["actSheet", "actClose"], ["finSheet", "finClose"], ["epSheet", "epClose"], ["sw", "swClose"], ["qr", "qClose"]]) { const el = document.getElementById(box), b = document.getElementById(btn); if (el && !el.hidden && b) b.click(); }
   await showCouch("hhJoin");
+}
+async function showFold(id) { // settings, open at one of the blocks
+  FOLD_OPEN.add(id); await renderAppSettings();
+  if ($("#settings").hidden) $("#gear").click();
+  const f = document.querySelector(`[data-fold="${id}"]`); if (f) { f.open = true; setTimeout(() => f.scrollIntoView({block: "start"}), 300); }
 }
 async function showCouch(btn) { // settings, open at the couch
   FOLD_OPEN.add("couch"); await renderAppSettings();
@@ -849,7 +909,7 @@ const FOLD_OPEN = new Set(); // which folded settings blocks are open, kept acro
 const fold = (id, title, sub, body) => `<details class="appset fold" data-fold="${id}"${FOLD_OPEN.has(id) ? " open" : ""}><summary><span class="fsum"><h3>${esc(title)}</h3>${sub ? `<span class="small muted">${esc(sub)}</span>` : ""}</span></summary>${body}</details>`;
 /* The version at the bottom of the settings; seven taps on it (as on Android itself) roll the credits */
 // a line that starts with ~ is a small joke under it; names of testers only when they said yes (this source is public)
-const TESTERS = ["TazDevilTR", "Dexteria", "SPCreations", "Debaucus"];
+const TESTERS = ["TazDevilTR", "Dexteria", "SPCreations", "Debaucus", "delinux", "Maani09"];
 const THANKS = ["Opa Scooter", "Opa & oma Max", "Oma Timo", "Skeggi", "De Baars"];
 const CREDITS = {
   nl: [["Een productie van", ["Twee mensen op één bank"]], ["Bedacht en gemaakt door", ["Robin"]], ["Baas over alles", ["Robin", "~Zei 143 keer “nee, anders”. Had meestal gelijk."]], ["Eindeloos testen op de bank", ["Ook Robin", "~Noemde het werk."]], ["Vaste plek op de bank", ["Stefanie"]],
@@ -947,6 +1007,7 @@ async function renderAppSettings() {
     `)}
     ${fold("recs", tx("Recommendations"), I18N.minYear() ? tx("Only shows from {y} on", {y: I18N.minYear()}) : tx("Show everything"), `
       <label>${esc(tx("Skip recommendations that started before"))}${sel("setYear", [[0, tx("Show everything")], [2000, "2000"], [2010, "2010"], [2015, "2015"], [2020, "2020"]], I18N.minYear())}</label>`)}
+    ${linkedNow && window.SAFilms ? fold("films", tx("Films"), tx("Seen films and Trakt"), `<div id="filmSet"></div>`) : ""}
     ${fold("data", tx("Data"), refAt ? tx("Refreshed {when}", {when: fmtWhen(refAt)}) : tx("Not refreshed yet"), `
       <p class="small muted">${esc(refAt ? tx("Last refreshed: {when}.", {when: fmtWhen(refAt)}) : tx("Not refreshed yet."))} ${esc(ls.get("totc.refMsg") || "")}</p>
       <div class="row2"><button class="btn" type="button" id="fullRef">${esc(tx("Refresh now"))}</button>${NATIVE && CFG.githubRepo && !PLAY ? `<button class="btn" type="button" id="updChk">${esc(tx("Check for updates"))}</button>` : ""}</div>
@@ -972,12 +1033,13 @@ async function renderAppSettings() {
       <div class="row2"><a class="btn" href="mailto:${CONTACT}?subject=${encodeURIComponent("Two on the Couch feedback")}">${esc(tx("Send feedback"))}</a></div>`)}
     <button class="verline" type="button" id="verBtn">Two on the Couch · ${esc(tx("version {v}", {v: await appVersion() || Object.keys(WHATS_NEW)[0]}))}</button>`;
   $("#verBtn").onclick = verTap;
+  { const fs = $("#filmSet"); if (fs) window.SAFilms.settings(fs); }
   const tb = $("#tourBtn"); if (tb) tb.onclick = startTour;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
   { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")} & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`; }
   for (const d of $("#settings").querySelectorAll("details.appset.fold[data-fold]")) d.ontoggle = () => { if (d.open) FOLD_OPEN.add(d.dataset.fold); else FOLD_OPEN.delete(d.dataset.fold); };
   if (DEMO()) { // sample data: no Trakt, couch or imports; one way out instead
-    host.querySelectorAll('[data-fold="trakt"], [data-fold="couch"]').forEach(el => el.remove());
+    host.querySelectorAll('[data-fold="trakt"], [data-fold="couch"], [data-fold="films"]').forEach(el => el.remove());
     host.querySelectorAll("#nfBox, #impTxt, #fullRef").forEach(el => (el.closest("details.adv") || el).remove());
     const card = document.createElement("div"); card.className = "appset";
     card.innerHTML = `<h3>${esc(tx("Demo"))}</h3><p class="small muted">${esc(tx("You're trying the app with a made-up couple. Ready for your own shows? Start over and link Trakt."))}</p>
@@ -1037,7 +1099,7 @@ async function renderAppSettings() {
 const DEMO = () => !!ls.get("totc.demo");
 const CONTACT = "twoonthecouch.app@gmail.com";
 /* "What's new": shown once after an update (not on a fresh install); only versions listed here get a note */
-const WHATS_NEW = {"1.3.6": ["Six new app icons, under Settings → Look on this phone", "Badges to collect, with a Valentine's badge from 7 to 14 February", "Long watchlists now load completely", "Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are"], "1.3.5": ["Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are", "Linking Trakt uses Trakt's new sign-in address"], "1.3.4": ["A short tour shows you around; find it again under Help & FAQ", "Tap a poster for episodes and choices, instead of going to Trakt", "Scores after a finished season now show what you tapped", "The welcome screens have a Back button", "Checking off is more reliable, also with two phones or no internet", "A short buzz when you check off, match or give a score", "Choices on a card now look like buttons; Watched is now Check off", "Joining a couch takes your own scores along"], "1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
+const WHATS_NEW = {"1.4.2": ["Films! Tap Films at the top to pick a film together, just like shows", "Rate films and get tips that suit you both, with your own streaming services", "Films you've watched and your film watchlist go to Trakt", "On a couch? Update the app on both phones to share films", "On a couch you now see whose phone this is, and you can switch it with one tap (Settings → Your couch)", "Long titles now fit on narrow phones"], "1.4.1": ["On a couch you now see whose phone this is, and you can switch it with one tap (Settings → Your couch)", "Film tips now look at what you thought of the other parts of a series"], "1.4.0": ["Films! Tap Films at the top to pick a film together, just like shows", "Rate films and get tips that suit you both, with your own streaming services", "Films you've watched and your film watchlist go to Trakt", "On a couch? Update the app on both phones to share films"], "1.3.6": ["Six new app icons, under Settings → Look on this phone", "Badges to collect, with a Valentine's badge from 7 to 14 February", "Long watchlists now load completely", "Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are"], "1.3.5": ["Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are", "Linking Trakt uses Trakt's new sign-in address"], "1.3.4": ["A short tour shows you around; find it again under Help & FAQ", "Tap a poster for episodes and choices, instead of going to Trakt", "Scores after a finished season now show what you tapped", "The welcome screens have a Back button", "Checking off is more reliable, also with two phones or no internet", "A short buzz when you check off, match or give a score", "Choices on a card now look like buttons; Watched is now Check off", "Joining a couch takes your own scores along"], "1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
 async function appVersion() { try { return NATIVE ? (await App.getInfo()).version : null; } catch (e) { return null; } }
 async function whatsNew() {
   const v = await appVersion(); if (!v) return;
@@ -1074,13 +1136,20 @@ async function startDemo() {
   // the demo replaces what is stored on this phone: never for someone who already linked Trakt or shares a couch
   if (ls.get("totc.hh") || await E.linked()) { toastApp(tx("The demo is only for trying the app before you link Trakt.")); return; }
   const d = shiftDemo(await (await realFetch("demo/demo.json")).json());
+  // scores already on this phone (films work without Trakt) come back after the demo
+  const have = ls.get("totc.db") || {};
+  if (!DEMO() && Object.keys(have).length) { const raw = {}; for (const k of BEFORE) { const v = localStorage.getItem(k); if (v !== null) raw[k] = v; }
+    if (!ls.set("totc.before", raw)) { toastApp(tx("Saving failed. Please try again.")); return; } }
+  Object.keys(localStorage).filter(k => k.startsWith("totc.f.")).forEach(k => localStorage.removeItem(k));
   ls.set("totc.D", d.D); ls.set("totc.db", d.db); ls.set("totc.demo", true); ls.set("totc.welcomed", true); ls.set("totc.refAt", Date.now()); if (!ls.get("totc.tourSeen")) ls.set("totc.tour", true);
   try { localStorage.setItem("totc.nameA", d.names[0]); localStorage.setItem("totc.nameB", d.names[1]); } catch (e) {}
   location.reload();
 }
-function exitDemo() { // back to a clean start; language, country and look stay
+const BEFORE = ["totc.db", "totc.nameA", "totc.nameB", "totc.me", "totc.own", "totc.moved", "totc.welcomed", "totc.f.set", "totc.f.last", "totc.f.q", "totc.kind"];
+function exitDemo() { // back to how it was, or a clean start; language, country and look stay
+  const before = ls.get("totc.before");
   const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay", "totc.tourSeen", "totc.invite", "totc.badges", "totc.badgeYear", "totc.keepIcon"]);
-  try { Object.keys(localStorage).filter(k => k.startsWith("totc.") && !keep.has(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  try { Object.keys(localStorage).filter(k => k.startsWith("totc.") && !keep.has(k)).forEach(k => localStorage.removeItem(k)); for (const k in before || {}) localStorage.setItem(k, before[k]); } catch (e) {}
   location.reload();
 }
 function demoBar() {
@@ -1216,6 +1285,7 @@ function tourRect(selectors) {
 function startTour() {
   if (tourStep || $("#welcome")) return;
   if ($("#settings") && !$("#settings").hidden) $("#setClose").click();
+  if (window.SAKind) window.SAKind.set("series"); // the tour points at the shows
   $("#t-tonight").click();
   const box = document.createElement("div"); box.id = "tour"; box.className = "tour";
   box.innerHTML = `<div class="tspot"></div><div class="tcard" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourBody"></div>`;
@@ -1262,7 +1332,7 @@ function startTour() {
 function tourWhenReady() {
   if (!ls.get("totc.tour")) return;
   const open = id => { const el = document.getElementById(id); return el && !el.hidden; };
-  if (!["welcome", "busyBar", "settings", "actSheet", "finSheet", "epSheet", "sw", "qr"].some(open) && tourRect(["#swBtn"])) return startTour();
+  if (!["welcome", "busyBar", "settings", "actSheet", "finSheet", "epSheet", "sw", "qr"].some(open) && !(window.SAFilms && window.SAFilms.busy()) && tourRect(["#swBtn"])) return startTour();
   setTimeout(tourWhenReady, 1000);
 }
 
@@ -1270,8 +1340,7 @@ function tourWhenReady() {
 async function boot() {
   const set = $("#settings");
   if (set && !$("#appSettings")) { const div = document.createElement("div"); div.id = "appSettings"; const h = set.querySelector(".sethead") || set.querySelector("h2"); h ? h.after(div) : set.prepend(div); }
-  document.body.classList.add("app"); watchDialogs();
-  I18N.translateStatic();
+  document.body.style.visibility = ""; watchDialogs();
   renderAppSettings();
   if (!ls.get("totc.welcomed")) { welcome(); watchInvites(); return; }
   if (await E.linked()) {
@@ -1291,6 +1360,7 @@ async function boot() {
   if (ls.get("totc.refreshNow")) { ls.set("totc.refreshNow", false); if (!DEMO() && (await E.linked())) setTimeout(() => runRefresh(true), 600); }
   // Android back button: close what is open (sheet, overlay, settings), then go back to Tonight, then leave the app
   if (NATIVE) App.addListener("backButton", () => {
+    if (window.SAFilms && window.SAFilms.back()) return;
     const open = id => { const el = document.getElementById(id); return el && !el.hidden; };
     for (const [box, btn] of [["actSheet", "actClose"], ["finSheet", "finClose"], ["epSheet", "epClose"], ["sw", "swClose"], ["qr", "qClose"]])
       if (open(box)) { const b = document.getElementById(btn); if (b) b.click(); return; }
@@ -1303,6 +1373,7 @@ async function boot() {
     App.minimizeApp();
   });
   watchInvites();
+  try { if (sessionStorage.getItem("totc.flipped")) { sessionStorage.removeItem("totc.flipped"); const hh = ls.get("totc.hh"); if (hh) toastApp(tx("This phone now belongs to {name}", {name: nameOf(hh.seat)})); } } catch (e) {}
   try { if (sessionStorage.getItem("totc.showCouch")) { sessionStorage.removeItem("totc.showCouch"); showCouch("hhShare"); } } catch (e) {} // just started a couch: show the code
   watchCouch().then(() => watchQueues()).then(() => {
     if (sepOn() && (ls.get("totc.seenAt") || 0) < (ls.get("totc.refAt") || 1)) publishSeen();
@@ -1329,6 +1400,7 @@ async function askReview() {
   try { await InAppReview.requestReview(); } catch (e) {}
 }
 window.SAApp = {db: getDb, runRefresh, runSync, runNotify, checkUpdate, ls, askReview,
+  http, token: () => E.token(), whoami: () => E.whoami(), linkTrakt: () => showFold("trakt"),
   linked: () => E.linked(), markRelogin: () => markRelogin(), demo: DEMO, inCouch: () => !!ls.get("totc.hh"), startDemo: () => startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))),
   authHeaders: async () => { const t = await E.token(); return {"trakt-api-version": "2", "trakt-api-key": CFG.traktClientId || "", "Authorization": "Bearer " + t.access_token}; }};
 
@@ -1341,8 +1413,13 @@ function applyLook() {
   document.documentElement.style.fontSize = zs === 1 ? "" : Math.round(zs * 1000) / 10 + "%";
   if (zs > 1) document.documentElement.setAttribute("data-zoom", ""); else document.documentElement.removeAttribute("data-zoom");
   const dark = th === "dark" || (th === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  // clock and battery: the app's own theme decides, not the phone's (a light app on a dark phone had white on white)
+  if (NATIVE && Capacitor.isPluginAvailable("SystemBars")) SystemBars.setStyle({style: dark ? "DARK" : "LIGHT"}).catch(() => {});
   const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute("content", dark ? "#0E1016" : "#F2F3F7");
 }
 applyLook();
+/* the page starts hidden (build_app.py) and shows once web/app.js has drawn the first screen (or after 0.8 s, whatever happens). First time: only when boot() opens the welcome screen */
+I18N.translateStatic(); if (ls.get("totc.welcomed")) setTimeout(() => { document.body.style.visibility = ""; }, 800);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTimeout(applyLook, 50)); // the phone switches; after Android did its own part
 window.SALook = {get: () => ({theme: ls.get("totc.theme") || "auto", zoom: ls.get("totc.zoom") || 1}),
   set(k, v) { ls.set(k === "theme" ? "totc.theme" : "totc.zoom", v); applyLook(); }};

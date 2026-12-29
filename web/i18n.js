@@ -59,10 +59,11 @@
     translateStatic(rootEl) {
       if (lang === "en") return;
       const walk = document.createTreeWalker(rootEl || document.body, NodeFilter.SHOW_TEXT);
-      const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
+      const done = n => { const e = n.nodeType === 1 ? n : n.parentElement; return e && e.closest("[data-txdone]"); }; // translated before; by now there can be titles in it
+      const nodes = []; while (walk.nextNode()) if (!done(walk.currentNode)) nodes.push(walk.currentNode);
       for (const n of nodes) { const t = n.nodeValue.trim(); if (t && dict[t]) n.nodeValue = n.nodeValue.replace(t, dict[t]); }
       for (const el of (rootEl || document.body).querySelectorAll("[placeholder],[aria-label],[title]"))
-        for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && dict[v]) el.setAttribute(a, dict[v]); }
+        if (!done(el)) for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && dict[v]) el.setAttribute(a, dict[v]); }
     },
   };
   document.documentElement.lang = lang;

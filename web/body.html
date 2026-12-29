@@ -32,6 +32,11 @@
     <button role="tab" id="t-find" aria-controls="find" aria-selected="false" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Discover</span></button>
   </nav>
 
+  <div class="seg kind" id="kind" role="group" aria-label="Series or films">
+    <button type="button" data-kind="series" aria-pressed="true">Series</button>
+    <button type="button" data-kind="films" aria-pressed="false">Films</button>
+  </div>
+
   <section role="tabpanel" id="tonight" aria-labelledby="t-tonight">
     <div class="empty-card emptystate" id="emptyState" hidden></div>
     <div class="whobar">
@@ -89,7 +94,7 @@
     <details class="panel fold" id="statPanel" open hidden><summary><h2>Watch time</h2></summary><div class="kpis" id="statKpis"></div>
       <div class="mchart" id="mChart" role="group" aria-label="Hours watched per month, last 12 months"></div><div class="mlabels" id="mLabels" aria-hidden="true"></div>
       <p class="small" id="mNote" aria-live="polite"></p>
-      <div class="cards2"><div><h3 class="h3s">Most watched this year</h3><ul class="mini" id="topYear"></ul></div><div><h3 class="h3s">Genres by watch time this year</h3><ul class="mini" id="genTime"></ul></div></div>
+      <div class="cards2"><div><h3 class="h3s">Most watched this year</h3><ul class="mini" id="topYear"></ul></div><div><h3 class="h3s">Genres by watch time this year</h3><ul class="mini" id="genTime"></ul><p class="small muted">A film or show can have more than one genre, so this can add up to more than 100%.</p></div></div>
       <p class="small muted">Estimate: episodes × usual runtime. Rewatches count.</p></details>
     <details class="panel fold" data-taste open><summary><h2>How well do you match?</h2></summary><div class="kpis" id="kpis"></div><p class="empty" id="kpiNote"></p></details>
     <details class="panel fold" data-taste><summary><h2>Both fans</h2></summary><ul class="mini" id="bothFan"></ul></details>
@@ -123,9 +128,11 @@
   </section>
 
 
+  <!--FILMS-->
   <footer id="foot"></footer>
 </div>
 
+<!--FILMDLG-->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <div class="sheet" id="epSheet" hidden role="dialog" aria-modal="true" aria-labelledby="epTitle">

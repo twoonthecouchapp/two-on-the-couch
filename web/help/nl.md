@@ -30,6 +30,20 @@ De vier tabbladen staan onderaan (op een computer bovenaan). Op Vanavond en Aanb
 
 **Samen kiezen.** Swipe allebei, ieder op je eigen telefoon (dan heb je een bank nodig) of om de beurt op één telefoon: tik dan bovenaan op de naam van wie er kiest. Je kunt ook op Ja! of Nee tikken. Zeggen jullie allebei ja, dan is het een match. Matches staan direct onder Samen kiezen; tik erop om er de keuze voor vanavond van te maken. Een ja telt 7 dagen. Met het kruisje haal je een match weg voor jullie allebei.
 
+### Films
+
+Tik bovenaan op **Films** voor films; met **Series** ga je terug. De vier tabbladen werken hetzelfde: samen kiezen, scoren, aanbevelingen en ontdekken. Films werken ook zonder Trakt.
+
+**Beginnen.** Geef allebei een score aan films die je al zag. Vanaf 5 scores staat er een verwachte score bij de tips, vanaf 12 passen ze echt bij je. Vond je een deel van een reeks goed? Dan komt het eerste deel dat je nog niet zag hoger te staan. Vond je het niets? Dan zakt de rest.
+
+**Zin in.** Bij Filters kies je Romantisch, Feelgood, Familie, Spannend of Klassiekers (van vóór 2000). Dat geldt ook voor Samen kiezen.
+
+**Kijktijd.** Bij Wij zie je hoeveel uur jullie films keken. Alleen films met een kijkdatum tellen mee.
+
+**Afvinken.** Na Afvinken kies je meteen een score. Is Trakt gekoppeld, dan gaan de film en je watchlist daar ook heen. Films die je al eerder scoorde, stuur je via Instellingen → **Films**.
+
+**Samen op een bank.** Films gebruiken dezelfde bank als series. Werk de app wel op beide telefoons bij en open op allebei een keer Films.
+
 ### Kijken
 
 **Afvinken.** Tik in Verder kijken op de knop met de volgende aflevering, bijvoorbeeld S02E07. Achterstand? Open via ⋯ de afleveringen en tik op de laatste die jullie zagen. Alles daarvoor gaat mee naar Trakt. Vergissing? Tik op **Ongedaan maken** in de melding onderin, zolang die in beeld is. Melding al weg? Dan staat de aflevering meestal al in Trakt: tik op de poster van de serie en dan op **Openen op Trakt**, haal de aflevering daar uit je kijkgeschiedenis (History) en tik daarna in Instellingen → Gegevens op **Nu verversen**.
@@ -123,6 +137,9 @@ Jullie nemen allebei je eigen scores mee: wie de bank aanmaakt én wie meedoet. 
 
 ?? Hoe verlaat of verwijder ik onze bank?
 Onderaan Instellingen → Jullie bank, en je tikt twee keer om te bevestigen. **Bank verlaten** haalt alleen jouw telefoon van de bank; je ziet daarna de scores van de bank niet meer op deze telefoon. **Bank opheffen** wist alles van jullie bank voor jullie allebei: scores, afvinkingen, keuzes, verborgen en gepauzeerde series en de code. Wat in Trakt staat, blijft daar.
+
+?? De app denkt dat mijn telefoon van mijn partner is. Hoe draai ik dat om?
+Ga naar Instellingen → Jullie bank. Bij **Deze telefoon is van** staat wie de app verwacht. Tik twee keer op de andere naam: de andere telefoon wisselt vanzelf mee. Alle scores blijven bij dezelfde naam. Allebei de telefoons hebben versie 1.4.1 of nieuwer nodig.
 
 ### Problemen
 

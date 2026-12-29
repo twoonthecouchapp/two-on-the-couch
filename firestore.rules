@@ -39,11 +39,12 @@ service cloud.firestore {
         allow update: if false;
       }
 
-      // the couch's data: scores, check-offs, watchlist changes, hidden shows, paused shows, swipes, meta
+      // the couch's data: scores, check-offs, watchlist changes, hidden shows, paused shows, swipes, meta; the same for films
       match /{coll}/{doc} {
         allow read: if member(hid) && coll != 'joins';
-        allow write: if member(hid) && coll in ['ratings', 'ticks', 'watch', 'skips', 'paused', 'swipe', 'meta']
-                     && (request.resource == null || (small() && (coll != 'ratings' || score())));
+        allow write: if member(hid) && coll in ['ratings', 'ticks', 'watch', 'skips', 'paused', 'swipe', 'meta',
+                                                'film_ratings', 'film_ticks', 'film_watch', 'film_skips', 'film_swipe']
+                     && (request.resource == null || (small() && (!(coll in ['ratings', 'film_ratings']) || score())));
       }
     }
 

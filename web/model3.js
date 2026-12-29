@@ -11,7 +11,7 @@ var MD=null;
 function family(t){const s=t.toLowerCase().replace(/[^a-z0-9 ]+/g," ").trim().split(/\s+/);return s[0]==="the"||s[0]==="a"?s.slice(0,2).join(" "):s[0];}
 function prepModel(){
   const famCnt={};W.forEach(s=>{const f=family(s.t);famCnt[f]=(famCnt[f]||0)+1});
-  const FAM={};const famOf=s=>{const f=family(s.t);return famCnt[f]>1?f:"#"+s.id;};
+  const FAM={};const famOf=s=>{if(s.fam)return s.fam;const f=family(s.t);return famCnt[f]>1?f:"#"+s.id;};
   W.forEach(s=>FAM[s.id]=famOf(s));C.forEach(c=>FAM[c.id]=famOf(c));
   // keywords and creators, weighted by rarity (common words like "new york city" count little)
   const F={};const feats=id=>{const m=META[id]||{};const f=new Set();(m.kw||[]).forEach(k=>f.add("k:"+k));(m.cr||[]).forEach(c=>f.add("c:"+c));return f;};
@@ -41,10 +41,13 @@ function weights(p,hide){
   for(const s of W){if(s.id===hide)continue;const v=S.r[p][s.id];
     if(v>=0)w[s.id]=Math.max(-2.5,Math.min(2.5,(v-mean)/Math.max(sd,0.6)));
     else if(!(s.id in S.r[p])){if(STATUS_GONE.has(statusOf(s).k))w[s.id]=-0.8;else if(n<5)w[s.id]=0.3;}}
-  return {w,n,mean,sd:Math.max(sd,0.6)};
+  // films: what you thought of the other parts of the same series
+  const fs={};for(const s of W)if(s.fam&&w[s.id]!==undefined&&S.r[p][s.id]>=0){const f=fs[s.fam]=fs[s.fam]||{n:0,t:0,best:null,x:0.3};f.n++;f.t+=w[s.id];if(w[s.id]>f.x){f.x=w[s.id];f.best=s.id;}}
+  return {w,n,mean,sd:Math.max(sd,0.6),fs};
 }
 function genreAff(w){const sum={},cnt={};for(const s of W){const x=w[s.id];if(x===undefined)continue;for(const g of s.g){sum[g]=(sum[g]||0)+x;cnt[g]=(cnt[g]||0)+1;}}const a={};for(const g in sum)a[g]=sum[g]/(cnt[g]+3);return a;}
-function parts(item,w,aff,P){
+const SERIES=1.5; // measured on 287 film scores of two people (28-12-2026)
+function parts(item,w,aff,P,ser,later){
   const fam=MD.FAM[item.id];
   const byFam=new Map();
   for(const [id,r] of MD.L[item.id]||[]){const x=w[id];if(x===undefined||MD.FAM[id]===fam)continue;const sim=1/Math.sqrt(r+1);const f=MD.FAM[id];const c=byFam.get(f);if(!c||Math.abs(x)*sim>Math.abs(c.x)*c.sim)byFam.set(f,{x,sim,id});}
@@ -57,9 +60,11 @@ function parts(item,w,aff,P){
   const conf=Math.min(1,Math.log10((item.v||0)+1)/4);const q=((item.r||7)-7.6)*conf;
   // format genres (anime, animation, reality, game shows) someone never watched: don't just recommend them
   let fmt=0;for(const g of item.g)if(FORMAT.has(g)&&aff[g]===undefined){fmt=0.5;break;}
-  const tot=nb*(0.8+2*support)+P.c*cb+P.g*fit+0.3*q-fmt;
+  // an earlier part still unseen? Then that one goes up, not this one
+  const sr=item.fam&&ser?ser[item.fam]:null;let own=sr?SERIES*sr.t/(sr.n+1):0;if(later&&own>0)own=0;
+  const tot=nb*(0.8+2*support)+P.c*cb+P.g*fit+0.3*q-fmt+own;
   // sources for the explanation: Trakt and content neighbours together, strongest first, one per franchise
-  const seen=new Set();const srcs=[];
+  const seen=new Set();const srcs=[];if(sr&&sr.best!=null&&own>0){seen.add(item.fam);srcs.push(sr.best);}
   for(const e of pos.concat(cpos).sort((a,b)=>b.v-a.v)){const f=MD.FAM[e.id];if(seen.has(f))continue;seen.add(f);srcs.push(e.id);}
   let topG=null,topA=0;for(const g of item.g){if((aff[g]||0)>topA){topA=aff[g];topG=g;}}
   return {tot,srcs,best:srcs[0]??null,topG};
@@ -71,9 +76,9 @@ function tune(p){
   const rated=W.filter(s=>S.r[p][s.id]>=0);
   if(rated.length<12){MD.tuned[p]={P:{K:2.5,c:2,g:0.5},rho:null,hit:null,n:rated.length};return;}
   // per hidden show, compute weights once, then try every combination
-  const cache=rated.map(s=>{const {w}=weights(p,s.id);return {s,w,aff:genreAff(w),v:S.r[p][s.id]};});
+  const cache=rated.map(s=>{const {w,fs}=weights(p,s.id);return {s,w,fs,aff:genreAff(w),v:S.r[p][s.id]};});
   let best=null;
-  for(const P of GRID){const pr=cache.map(o=>parts(o.s,o.w,o.aff,P).tot);const rho=spearman(pr,cache.map(o=>o.v));
+  for(const P of GRID){const pr=cache.map(o=>parts(o.s,o.w,o.aff,P,o.fs).tot);const rho=spearman(pr,cache.map(o=>o.v));
     if(!best||rho>best.rho){const idx=pr.map((v,i)=>i).sort((i,j)=>pr[j]-pr[i]).slice(0,15);best={P,rho,hit:idx.filter(i=>cache[i].v>=3).length,n:rated.length,base:cache.filter(o=>o.v>=3).length/cache.length};}}
   MD.tuned[p]=best;
 }
@@ -97,7 +102,7 @@ function recommend(){
   // optional setting: skip shows that started before a given year (watchlist always counts)
   const MIN_YEAR=I18N.minYear();
   const rows=C.filter(c=>!c.y||c.y>=MIN_YEAR||onWl(c)).map(c=>{
-    const A=parts(c,wa.w,fa,Pa),B=parts(c,wb.w,fb,Pb);
+    const A=parts(c,wa.w,fa,Pa,wa.fs,c.later&&c.later.a),B=parts(c,wb.w,fb,Pb,wb.fs,c.later&&c.later.b);
     A.tot-=skipPenalty(c,"a");B.tot-=skipPenalty(c,"b");
     const wlx=wlBoost(c);A.tot+=wlx;B.tot+=wlx;
     A.pr=predScore(A.tot,wa);B.pr=predScore(B.tot,wb);

@@ -3,12 +3,12 @@
 Two on the Couch has no ads, no analytics SDKs and no tracking. Here's everything that leaves your phone.
 
 ## Trakt
-You link your own Trakt account. The app reads your watch history and watchlist and sends the episodes you check off and the shows you add to or remove from your watchlist. The access token stays on your phone and is not included in phone backups. Trakt's own [privacy policy](https://trakt.tv/privacy) applies to your Trakt account.
+You link your own Trakt account. The app reads your watch history and watchlist and sends the episodes and films you check off and the shows and films you add to or remove from your watchlist. The access token stays on your phone and is not included in phone backups. Trakt's own [privacy policy](https://trakt.tv/privacy) applies to your Trakt account.
 
 **Netflix import (optional).** If you import your Netflix viewing history in Settings → Data, the file is read on your phone. The app sends the show titles from it (up to 400) to Trakt's search to find the matching shows, and adds the episodes to your Trakt history with the date you watched them. The file itself is not uploaded anywhere.
 
 ## TMDB
-The app asks TMDB for public information about shows (streaming services in your country, runtimes, artwork, trailers, episode descriptions). These requests contain show IDs and your chosen country and language, nothing about you. For new-episode notifications, the app also checks TMDB in the background for the shows you follow.
+The app asks TMDB for public information about shows and films (streaming services in your country, runtimes, artwork, trailers, descriptions). These requests contain show or film IDs, what you type when you search for a film, and your chosen country and language, nothing about you. For new-episode notifications, the app also checks TMDB in the background for the shows you follow.
 
 ## Your couch (optional)
 If you start or join a couch, the app signs in to Firebase (Google) **anonymously**: no email, no password, no name. Stored on the server, readable only by the phones on your couch:
@@ -18,6 +18,7 @@ If you start or join a couch, the app signs in to Firebase (Google) **anonymousl
 - Pick together swipes (removed after 30 days)
 - hidden shows ("not interested") and paused shows, kept while you use the couch
 - your streaming services, and for notifications: which shows you follow and which new episodes you were already told about
+- for films the same: scores, films seen, swipes, hidden films and your film watchlist, and when each phone last opened films
 - a random invite code
 - only if you switch on **"We each have our own Trakt account"**: for each phone, its Trakt username and the shows that account has watched (show ID, furthest episode and the date of the last one). This lets check-offs reach both accounts and keeps recommendations from suggesting what one of you has already seen. Switching it off or leaving the couch removes your phone's list.
 
@@ -33,7 +34,7 @@ Tap **Send feedback** in the settings, which opens your own email app, or email 
 The version from GitHub checks GitHub once every few hours for a newer release. GitHub sees that request like any web request. The Google Play version doesn't do this; Google Play handles its updates.
 
 ## Delete everything
-In the settings, **Delete couch** removes everything of your couch from the server (scores, check-offs, swipes, hidden and paused shows, services, the invite code), for both phones. **Leave couch** removes only your phone. Then uninstall the app.
+In the settings, **Delete couch** removes everything of your couch from the server (scores, check-offs, swipes, hidden and paused shows, films, services, the invite code), for both phones. Do this with the latest version of the app: versions before 1.4 don't know about films. **Leave couch** removes only your phone. Then uninstall the app.
 
 Can't use the app any more? Email twoonthecouch.app@gmail.com with your couch's invite code (Settings → Your couch, like ABCD-2345). Because everything is anonymous, the code is the only way we can find your couch; we delete it within 30 days. Please don't post the code in a public GitHub issue: anyone with the code can join your couch. Without a couch, nothing about you is stored on the server.
 

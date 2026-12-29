@@ -20,8 +20,8 @@ export default {
 async function tmdb(request, url, env) {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   const path = url.pathname.slice("/api/tmdb/".length);
-  // Only what the app needs: show, season and episode details.
-  if (!/^tv\/\d+(\/season\/\d+(\/episode\/\d+)?)?$/.test(path)) return new Response("Not found", { status: 404 });
+  // Only what the app needs: show, season and episode details, and films (details, lists, search, services).
+  if (!/^(tv\/\d+(\/season\/\d+(\/episode\/\d+)?)?|movie\/(\d+|now_playing|upcoming)|discover\/movie|search\/movie|watch\/providers\/movie)$/.test(path)) return new Response("Not found", { status: 404 });
   // Only for our own page (other sites calling this would use up our TMDB quota).
   const from = request.headers.get("Origin") || request.headers.get("Referer");
   if (from) { try { if (new URL(from).host !== url.host) return new Response("Forbidden", { status: 403 }); } catch { return new Response("Forbidden", { status: 403 }); } }

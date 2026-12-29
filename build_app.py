@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Builds the app's www folder.
-Sources: web/ (screen: body.html, theme.css, i18n.js, app.js, model3.js), src/ (engine.js, shim.js, runner.js),
+Sources: web/ (screen: body.html, theme.css, i18n.js, app.js, model3.js), films/ (the same for films), src/ (engine.js, shim.js, runner.js),
 i18n/<lang>.json (translations), config.json (your keys; see config.example.json), seed/shows.json (empty start).
 Usage: python3 build_app.py   (release: python3 release.py <version> "<notes>")"""
 import os, shutil, subprocess, json, glob
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-WEB, SRC, SEED, WWW = (os.path.join(ROOT, d) for d in ("web", "src", "seed", "www"))
+WEB, SRC, SEED, FILMS, WWW = (os.path.join(ROOT, d) for d in ("web", "src", "seed", "films", "www"))
 rd = lambda *p: open(os.path.join(*p), encoding="utf-8").read()
 
 FACES = "".join(f'@font-face{{font-family:"{fam}";font-weight:{w};font-style:normal;font-display:swap;src:url(fonts/{f}-{w}.woff2) format("woff2")}}\n'
                 for fam, f, ws in (("Bricolage Grotesque", "bricolage", (500, 700, 800)), ("Figtree", "figtree", (400, 500, 600, 700))) for w in ws)
-css = FACES + rd(WEB, "theme.css")
+css = FACES + rd(WEB, "theme.css") + rd(FILMS, "films.css")
 cfgp = os.environ.get("TOTC_CONFIG_FILE") or os.path.join(ROOT, "config.json")
 cfg = json.load(open(cfgp if os.path.exists(cfgp) else os.path.join(ROOT, "config.example.json")))
 if os.environ.get("TOTC_CONFIG_JSON"): cfg = json.loads(os.environ["TOTC_CONFIG_JSON"])  # e.g. set on the web host
@@ -27,7 +27,11 @@ import sys; sys.path.insert(0, WEB); import helpmd
 HELP = helpmd.build(os.path.join(WEB, "help"))  # help & FAQ per language, from web/help/<lang>.md
 boot = "window.TOTC_CONFIG=" + json.dumps(cfg) + ";window.TOTC_DICTS=" + json.dumps(dicts, ensure_ascii=False) + ";window.TOTC_HELP=" + json.dumps(HELP, ensure_ascii=False) + ";\n" + rd(WEB, "i18n.js")
 body = rd(WEB, "body.html")
+fpanels, fdialogs = rd(FILMS, "body.html").split("<!--DIALOGS-->")
+body = body.replace("<!--FILMS-->", fpanels).replace("<!--FILMDLG-->", fdialogs)
 model = rd(WEB, "model3.js").replace("var MD=null;", "let MD=null;")
+# films use the very same model, wrapped so it gets its data as arguments
+filmmodel = "window.TOTCModel=function(W,C,META,RW,S,statusOf,onWl,I18N){\n" + rd(WEB, "model3.js") + "\nreturn {recommend,diversify,tuned:()=>MD&&MD.tuned};};\n"
 app = rd(WEB, "app.js").replace("/*MODEL*/", model)
 
 PWA = ('<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="pwa/icon-180.png">\n'
@@ -44,11 +48,12 @@ html = f"""<!doctype html>
 {PWA}<title>Two on the Couch</title>
 <style>{css}</style>
 </head>
-<body>
+<body class="app" style="visibility:hidden">
 {body.strip()}
 <script>{boot}</script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
+<script src="films.js"></script>
 <script>
 {app}</script>
 </body>
@@ -89,4 +94,7 @@ if WEBAPP:
     open(os.path.join(WWW, "_headers"), "w").write("/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: same-origin\n/index.html\n  Cache-Control: no-cache\n")
 subprocess.run(["npx", "esbuild", "src/shim.js", "--bundle", "--minify", "--format=iife", "--target=es2020",
                 "--outfile=" + os.path.join(WWW, "app.js")], cwd=ROOT, check=True, capture_output=True)
+subprocess.run(["npx", "esbuild", "films/app.js", "--bundle", "--minify", "--format=iife", "--target=es2020",
+                "--outfile=" + os.path.join(WWW, "films.js")], cwd=ROOT, check=True, capture_output=True)
+fj = os.path.join(WWW, "films.js"); code = open(fj, encoding="utf-8").read(); open(fj, "w", encoding="utf-8").write(filmmodel + code)
 print("www klaar")

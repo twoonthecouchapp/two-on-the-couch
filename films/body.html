@@ -1,0 +1,102 @@
+<div id="films" hidden>
+  <section role="tabpanel" id="f-tonight" aria-labelledby="t-tonight" hidden>
+    <div class="busybar" id="f-busyBar" hidden role="status" aria-live="polite"><svg class="orbit" viewBox="0 0 40 40" aria-hidden="true"><g><circle cx="13" cy="20" r="5" fill="var(--a)"/><circle cx="27" cy="20" r="5" fill="var(--b)"/></g></svg>
+      <div class="bb-txt"><strong>Finding films for you…</strong><span class="bb-bar"><i id="f-busyPct"></i></span></div></div>
+    <div id="f-note"></div>
+    <div class="whobar">
+      <div class="seg" id="f-tWho" role="group" aria-label="Who's watching">
+        <button type="button" data-p="s"><i class="dot a"></i><i class="dot b" style="margin-left:-8px"></i>Together</button>
+        <button type="button" data-p="a"></button>
+        <button type="button" data-p="b"></button>
+      </div>
+      <button class="filterbtn" id="f-fBtn" type="button" aria-expanded="false" aria-controls="f-filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span id="f-fCount">Filters</span><i class="fdot" aria-hidden="true"></i></button>
+    </div>
+    <div class="fsum" id="f-fSum"></div>
+    <div class="filters" id="f-filters" hidden></div>
+    <button class="swcta" type="button" id="f-swBtn"><span class="swic"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.5s-7.5-4.4-7.5-10A4.5 4.5 0 0 1 12 7.6a4.5 4.5 0 0 1 7.5 2.9c0 5.6-7.5 10-7.5 10z"/></svg></span><span class="swt"><b>Pick together</b><small id="f-swSub"></small></span><span class="chev" aria-hidden="true">&#8250;</span></button>
+    <div id="f-swMatches"></div>
+    <div class="startcard" id="f-startCard" hidden></div>
+    <div class="sechead"><h2>Tonight's pick</h2></div>
+    <div id="f-heroWrap"></div>
+    <div class="sechead" id="f-altHead" hidden><h2 style="font-size:1.0625rem">Or maybe</h2><button class="btn ghost" id="f-tMore" type="button">Other picks</button></div>
+    <div class="alts" id="f-alts"></div>
+    <div id="f-rails"></div>
+  </section>
+
+  <section role="tabpanel" id="f-rate" aria-labelledby="t-rate" hidden>
+    <div class="qcta" id="f-qcta"><div class="txt"><h3>Quick rating</h3><span class="small muted" id="f-qctaSub"></span></div><button class="btn primary" id="f-quickBtn" type="button">Start</button></div>
+    <div class="rhead">
+      <div class="seg" role="group" aria-label="Filter" id="f-rFilter" style="flex:0 1 auto">
+        <button type="button" data-f="todo">To do</button><button type="button" data-f="all">All</button><button type="button" data-f="diff">Differ</button>
+      </div>
+      <input class="search" id="f-q" type="search" placeholder="Search a film" aria-label="Search a film">
+    </div>
+    <div class="small muted" id="f-rateCount" role="status"></div>
+    <div class="list" id="f-rateList"></div>
+    <button class="btn more" id="f-rateMore" type="button" hidden>Show more</button>
+    <div class="sechead taste-head"><h2>Your taste</h2></div>
+    <details class="panel fold" id="f-statPanel" open hidden><summary><h2>Watch time</h2></summary><div class="kpis" id="f-statKpis"></div>
+      <div class="mchart" id="f-mChart" role="group" aria-label="Hours watched per month, last 12 months"></div><div class="mlabels" id="f-mLabels" aria-hidden="true"></div>
+      <p class="small" id="f-mNote" aria-live="polite"></p>
+      <h3 class="h3s">Genres by watch time this year</h3><ul class="mini" id="f-genTime"></ul><p class="small muted">A film or show can have more than one genre, so this can add up to more than 100%.</p>
+      <p class="small muted">Films you checked off here or have a date for in Trakt, each once. Films you only scored don't count.</p></details>
+    <details class="panel fold" open><summary><h2>How well do you match?</h2></summary><div class="kpis" id="f-kpis"></div><p class="empty" id="f-kpiNote"></p></details>
+    <details class="panel fold"><summary><h2>Both fans</h2></summary><ul class="mini" id="f-bothFan"></ul></details>
+    <details class="panel fold"><summary><h2>Agree to disagree</h2></summary><ul class="mini" id="f-disagree"></ul></details>
+    <details class="panel fold"><summary><h2>Score per genre</h2></summary><div class="gen" id="f-genres"></div></details>
+    <details class="panel fold"><summary><h2>How good are the predictions?</h2></summary><div class="acc" id="f-acc"></div></details>
+    <details class="panel fold" id="f-hidPanel" hidden><summary><h2>Hidden films</h2></summary><ul class="mini" id="f-hidList"></ul></details>
+  </section>
+
+  <section role="tabpanel" id="f-recs" aria-labelledby="t-recs" hidden>
+    <div class="seg" id="f-rWho" role="group" aria-label="Recommendations for">
+      <button type="button" data-p="s">Together</button><button type="button" data-p="a"></button><button type="button" data-p="b"></button>
+    </div>
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><label class="toggle"><input type="checkbox" id="f-recMine"> <span id="f-recMineL"></span></label><span class="small muted" id="f-recNote"></span></div>
+    <div class="rlist" id="f-recList"></div>
+    <button class="btn more" id="f-recMore" type="button" hidden>Show more</button>
+  </section>
+
+  <section role="tabpanel" id="f-find" aria-labelledby="t-find" hidden>
+    <form id="f-findForm" class="findbar" role="search">
+      <input class="search" id="f-findQ" type="search" placeholder="Search by title" aria-label="Search a film" autocomplete="off" enterkeyhint="search">
+      <button class="btn primary" type="submit">Search</button>
+    </form>
+    <div class="seg" id="f-findMode" role="group" aria-label="What to show">
+      <button type="button" data-fm="pop">Trending</button><button type="button" data-fm="soon">Coming up</button><button type="button" data-fm="wl">Watchlist</button>
+    </div>
+    <div class="small muted" id="f-findNote" role="status"></div>
+    <div class="rlist" id="f-findList"></div>
+    <button class="btn more" id="f-findMore" type="button" hidden>Show more</button>
+  </section>
+</div>
+<!--DIALOGS-->
+<div id="filmDlg">
+<div class="sheet" id="f-actSheet" hidden role="dialog" aria-modal="true" aria-labelledby="f-actTitle"><div class="sheet-card act">
+  <div class="sheet-head"><h3 id="f-actTitle"></h3><button class="btn ghost" type="button" data-close="f-actSheet">Close</button></div>
+  <div class="fbody" id="f-actBody"></div></div></div>
+
+<div class="sheet" id="f-finSheet" hidden role="dialog" aria-modal="true" aria-labelledby="f-finTitle"><div class="sheet-card fin">
+  <div class="sheet-head"><h3 id="f-finTitle"></h3><button class="btn ghost" type="button" id="f-finClose" data-close="f-finSheet">Later</button></div>
+  <div id="f-finPicks"></div></div></div>
+
+<div class="qr sw" id="f-sw" hidden role="dialog" aria-modal="true" aria-labelledby="f-swTitle">
+  <div class="qhead">
+    <div class="seg" id="f-swMe" role="group" aria-label="Who's picking"><button type="button" data-swp="a"></button><button type="button" data-swp="b"></button></div>
+    <span class="small muted num" id="f-swProg"></span>
+    <button class="btn" type="button" data-close="f-sw">Close</button>
+  </div>
+  <div class="qmain" id="f-swMain"></div>
+  <div class="swfoot"><div class="swbtns" id="f-swBtns"></div><div class="swlinks" id="f-swLinks"></div></div>
+</div>
+
+<div class="qr" id="f-qr" hidden role="dialog" aria-modal="true" aria-labelledby="f-qTitle">
+  <div class="qhead">
+    <div class="seg" id="f-qMe" role="group" aria-label="Who's rating"><button type="button" data-qp="a"></button><button type="button" data-qp="b"></button></div>
+    <span class="small muted num" id="f-qProg"></span>
+    <button class="btn" type="button" data-close="f-qr">Close</button>
+  </div>
+  <div class="qmain" id="f-qMain"></div>
+  <div class="qbtns" id="f-qBtns"></div>
+</div>
+</div>

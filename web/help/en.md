@@ -30,6 +30,20 @@ The four tabs are at the bottom (at the top on a computer). On Tonight and For y
 
 **Pick together.** Both of you swipe, each on your own phone (you need a couch for that) or taking turns on one phone: tap the name of whoever is picking at the top. You can also tap Yes! or No. When you both say yes, it's a match. Matches are right under Pick together; tap one to make it Tonight's pick. A yes counts for 7 days. The cross removes a match for both of you.
 
+### Films
+
+Tap **Films** at the top for films; **Series** takes you back. The four tabs work the same way: pick together, rate, recommendations and discover. Films also work without Trakt.
+
+**Getting started.** Both of you rate films you've already seen. From 5 scores the tips show an expected score, from 12 they really fit you. Liked one part of a series? Then the first part you haven't seen moves up. Didn't like it? Then the rest moves down.
+
+**In the mood for.** Under Filters, choose Romantic, Feel-good, Family, Gripping or Classics (from before 2000). It also applies to Pick together.
+
+**Watch time.** Under Us you see how many hours of films you watched. Only films with a date count.
+
+**Checking off.** After Check off you give a score right away. With Trakt linked, the film and your watchlist go there too. Send films you scored earlier from Settings → **Films**.
+
+**Together on a couch.** Films use the same couch as series. Update the app on both phones and open Films once on each.
+
 ### Watching
 
 **Checking off.** In Keep watching, tap the button with the next episode, for example S02E07. Behind? Open the episodes via ⋯ and tap the last one you watched. Everything before it goes to Trakt too. Mistake? Tap **Undo** in the message at the bottom while it's on screen. Message gone? Then the episode is usually already in Trakt: tap the show's poster and then **Open on Trakt**, remove the episode from your History there, then tap **Refresh now** under Settings → Data.
@@ -123,6 +137,9 @@ You both bring your own scores: whoever starts the couch and whoever joins. Scor
 
 ?? How do I leave or delete our couch?
 At the bottom of Settings → Your couch; tap twice to confirm. **Leave couch** only takes your phone off the couch; afterwards this phone no longer shows the couch's scores. **Delete couch** erases everything of your couch for both of you: scores, check-offs, choices, hidden and paused shows, and the code. What's in Trakt stays there.
+
+?? The app thinks my phone is my partner's. How do I switch that?
+Go to Settings → Your couch. **This phone belongs to** shows who the app expects. Tap the other name twice: the other phone switches along by itself. Every score stays with the same name. Both phones need version 1.4.1 or later.
 
 ### Problems
 
