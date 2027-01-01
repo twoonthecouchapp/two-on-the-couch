@@ -20,6 +20,7 @@ for _v in ("standaard", "licht", "zwart"):
     _bg, _tv, _a, _b = V[_v]
     V[_v + "_bb"] = (_bg, _tv, _a, _a)
     V[_v + "_pp"] = (_bg, _tv, _b, _b)
+V["me"] = V["standaard"]  # Me on the Couch: the classic icon with one dot in the TV's own colour (one_dot)
 DENS = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 hx = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 
@@ -48,11 +49,17 @@ def legacy(fg, bg, size, round_):
     c = crop.resize((big, big), Image.LANCZOS); im.alpha_composite(c)
     return im.resize((size, size), Image.LANCZOS)
 
+def one_dot(fg):
+    """the two dots make way for one, 1.4 times as big, in the middle of the screen"""
+    im = fg.copy(); box = (156, 168, 276, 242); im.paste((0, 0, 0, 0), box); d = Image.new("L", (1728, 1728), 0); x, y, r = 216, 204.5, 15.5 * 1.4
+    ImageDraw.Draw(d).ellipse([4 * (x - r), 4 * (y - r), 4 * (x + r) - 1, 4 * (y + r) - 1], fill=255)
+    im.paste(Image.new("RGBA", im.size, (*BASE["tv"], 255)), (0, 0), d.resize(im.size, Image.LANCZOS)); return im
+
 fg0 = Image.open(SRC).convert("RGBA")
 os.makedirs(os.path.join(ROOT, "web/icons"), exist_ok=True)
 cols = []
 for v, (bg, tv, a, b) in V.items():
-    fg = recolor(fg0, tv, a, b)
+    fg = one_dot(fg0) if v == "me" else recolor(fg0, tv, a, b)
     for dn, f in DENS.items():
         d = os.path.join(RES, "mipmap-" + dn); os.makedirs(d, exist_ok=True)
         fg.resize((round(108 * f), round(108 * f)), Image.LANCZOS).save(os.path.join(d, f"ic_{v}_fg.png"))

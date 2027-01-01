@@ -8,13 +8,17 @@
   const nav = (navigator.language || "en-US");
   const lang = ls("totc.lang") || "en";   // English until you pick another language (welcome screen or settings)
   const dict = DICTS[lang] || {};
+  /* watching alone ("Me on the Couch"): the same texts, but for one person (i18n/solo.json). On a couch you are never alone */
+  let solo = ls("totc.solo") === true && !ls("totc.hh");
+  const own = s => (solo && ((root.TOTC_SOLO || {})[lang] || {})[s]) || dict[s];
   const guessCountry = () => { const m = /-([A-Z]{2})$/i.exec(nav); return m ? m[1].toUpperCase() : "US"; };
   const country = ls("totc.country") || guessCountry();
   function tx(s, v) {
-    let r = (lang !== "en" && dict[s]) || s;
+    let r = own(s) || s;
     if (v) r = r.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
     return r;
   }
+  const one = (s, v) => { const r = ((root.TOTC_SOLO || {})[lang] || {})[s]; return tx(r || s, v); }; // the text for one person, also when the app is for two
   const MONTHS = {en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
                   nl: ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]};
   const DAYS = {en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], nl: ["zo", "ma", "di", "wo", "do", "vr", "za"]};
@@ -49,7 +53,8 @@
     lang, country, tmdbLang: lang === "en" ? "en-US" : lang + "-" + (country && country !== "ALL" ? country : lang.toUpperCase()),
     anyCountries: ANY, isAny: country === "ALL", shortCC: cc => SHORT[cc] ? (SHORT[cc][lang] || SHORT[cc].en) : cc,
     langs: [["en", "English"], ["nl", "Nederlands"]].filter(([k]) => k === "en" || DICTS[k]),
-    months: MONTHS[lang] || MONTHS.en, days: DAYS[lang] || DAYS.en, fun: FUN[lang] || FUN.en,
+    months: MONTHS[lang] || MONTHS.en, days: DAYS[lang] || DAYS.en, fun: (FUN[lang] || FUN.en).filter(x => !solo || !/\{[ab]\}|\bwe\b|zo echt|blanket|dekens|picked last|vorige keer koos|you choose|kies jij|your tastes|Jullie|for two|voor twee|for a match|match zoeken/i.test(x)),
+    one, get solo() { return solo; }, setSolo(v) { solo = !!v; }, // the welcome screen switches while it is open; everywhere else after a restart
     countries: COUNTRIES, regionName, countryName: () => regionName(country),
     abroad: () => { const o = {}; if (country === "ALL") return o; for (const cc of ["US", "GB"]) if (cc !== country) o[cc] = (SHORT[cc][lang] || SHORT[cc].en); return o; },
     num1: n => (Math.round(n * 10) / 10).toFixed(1).replace(".", lang === "en" ? "." : ","),
@@ -57,14 +62,14 @@
     minYear: () => +(ls("totc.minYear") || 0),
     /* translate the static HTML once */
     translateStatic(rootEl) {
-      if (lang === "en") return;
+      if (lang === "en" && !solo) return;
       const walk = document.createTreeWalker(rootEl || document.body, NodeFilter.SHOW_TEXT);
       const done = n => { const e = n.nodeType === 1 ? n : n.parentElement; return e && e.closest("[data-txdone]"); }; // translated before; by now there can be titles in it
       const nodes = []; while (walk.nextNode()) if (!done(walk.currentNode)) nodes.push(walk.currentNode);
-      for (const n of nodes) { const t = n.nodeValue.trim(); if (t && dict[t]) n.nodeValue = n.nodeValue.replace(t, dict[t]); }
+      for (const n of nodes) { const t = n.nodeValue.trim(); if (t && own(t)) n.nodeValue = n.nodeValue.replace(t, own(t)); }
       for (const el of (rootEl || document.body).querySelectorAll("[placeholder],[aria-label],[title]"))
-        if (!done(el)) for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && dict[v]) el.setAttribute(a, dict[v]); }
+        if (!done(el)) for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && own(v)) el.setAttribute(a, own(v)); }
     },
   };
-  document.documentElement.lang = lang;
+  document.documentElement.lang = lang; if (solo) document.documentElement.classList.add("solo");
 })(window);

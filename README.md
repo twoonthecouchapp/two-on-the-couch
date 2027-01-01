@@ -1,13 +1,14 @@
 # Two on the Couch
 
-**Stop scrolling, start watching.** A free, open-source Android app for couples who watch shows and films together and can never decide what's next.
+**Stop scrolling, start watching.** A free, open-source Android app for couples who can never decide what to watch next. Shows and films. Watching on your own? Then it becomes Me on the Couch.
 
 Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) account and turns it into one simple evening screen:
 
 - **Keep watching**: every show you're in the middle of, with the next episode one tap away. Check it off and it goes straight to Trakt.
 - **Tonight's pick**: one recommendation for the two of you (or for one of you), with a reason why, the streaming service, a trailer and the expected score for each of you.
-- **Pick together**: both swipe yes or no through a short stack of recommendations. Both say yes, it's a match.
+- **Pick together**: both swipe yes or no through a short stack of 10. Both say yes, it's a match. One of you alone tonight? Tap your name, and picking is just for you.
 - **Films too**: tap Films at the top to pick, rate and track films together. Filter by mood or length, watch the trailer and see where it's streaming. Films also work without Trakt.
+- **Me on the Couch**: watching on your own? Choose it at the start or in Settings. Tips, scores and picking are then just for you, with its own name and icon.
 - **Coming up**: when the shows you follow come back, and a notification at 17:30 on days a new episode is out (also with the app closed).
 - **Us**: rate the shows you watched (0 to 4, each of you), see where you agree and disagree, your watch time per month, and how well the app predicts your taste.
 - **Discover**: search all of Trakt, see what's trending, keep a shared watchlist.
@@ -21,6 +22,7 @@ Two on the Couch reads what you've watched from your [Trakt](https://trakt.tv) a
 - **TMDB** adds streaming services for your country (or the big markets combined, if you travel), runtimes, keywords, trailers and artwork.
 - **Recommendations** are computed on the phone: related shows from Trakt, overlap in themes and creators, genre preference and quality, tuned per person on your own scores.
 - **Your couch** (optional): two phones share scores, check-offs and swipes through a "couch" in Firebase. You sign in anonymously; your partner joins with an 8-character code. No account, no email, no names on the server. See [PRIVACY.md](PRIVACY.md).
+- **Reserve code** (optional, if you watch alone): keeps a copy of your scores on the server, so you get them back on a new phone. The code works on one phone at a time. On a couch, the couch code does the same. No account, no email, no name on the server.
 
 ## Install
 

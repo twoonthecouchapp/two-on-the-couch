@@ -30,6 +30,10 @@ De vier tabbladen staan onderaan (op een computer bovenaan). Op Vanavond en Aanb
 
 **Samen kiezen.** Swipe allebei, ieder op je eigen telefoon (dan heb je een bank nodig) of om de beurt op één telefoon: tik dan bovenaan op de naam van wie er kiest. Je kunt ook op Ja! of Nee tikken. Zeggen jullie allebei ja, dan is het een match. Matches staan direct onder Samen kiezen; tik erop om er de keuze voor vanavond van te maken. Een ja telt 7 dagen. Met het kruisje haal je een match weg voor jullie allebei.
 
+**Vanavond kijkt een van jullie alleen.** Tik bij Vanavond op je naam. De tips en het kiezen zijn dan alleen voor jou: na drie keer ja kies je er een. Je partner ziet die ja's niet. De volgende dag staat de app weer op Samen. Een film vink je dan alleen voor jezelf af. Series houden jullie samen bij, dus een aflevering telt altijd voor allebei.
+
+**Je scores terugzien.** Tik onderaan op **Wij** en dan op **Alles**. Tik op een serie of film om je score te wijzigen.
+
 ### Films
 
 Tik bovenaan op **Films** voor films; met **Series** ga je terug. De vier tabbladen werken hetzelfde: samen kiezen, scoren, aanbevelingen en ontdekken. Films werken ook zonder Trakt.
@@ -43,6 +47,22 @@ Tik bovenaan op **Films** voor films; met **Series** ga je terug. De vier tabbla
 **Afvinken.** Na Afvinken kies je meteen een score. Is Trakt gekoppeld, dan gaan de film en je watchlist daar ook heen. Films die je al eerder scoorde, stuur je via Instellingen → **Films**.
 
 **Samen op een bank.** Films gebruiken dezelfde bank als series. Werk de app wel op beide telefoons bij en open op allebei een keer Films.
+
+### Alleen kijken
+
+Kijk je alleen? Kies bij het begin **Alleen**, of later bij Instellingen → **Samen of alleen**. De app heet dan Me on the Couch: tips, scores en kiezen zijn alleen voor jou.
+
+**Snel kiezen.** Zeg ja of nee. Na drie keer ja kies je er een, of tik op **Verras me**. Wat je ja gaf, blijft 7 dagen staan bij Vanavond.
+
+**Zit je op een bank?** Dan verlaat je die eerst. Je eigen scores gaan mee, en de bank blijft voor je partner.
+
+**Toch weer samen?** Kies **Samen**, of doe meteen mee met een bankcode. Je eigen scores gaan mee. Scores van een vorige partner komen niet terug.
+
+**Nieuwe telefoon?** Kijk je alleen, dan staan je scores alleen op je telefoon. Maak bij Instellingen → **Reservecode** een code, zoals ME-ABCD-2345, en bewaar hem buiten de app. Op je nieuwe telefoon kies je bij het begin **Ik heb een reservecode**. Zit je op een bank? Dan vul je daar gewoon je bankcode in. Ben je telefoon én code kwijt, dan kan niemand je scores terughalen.
+
+**Icoon.** De app vraagt of je ook het icoon wilt wisselen: met één stip en de naam Me on the Couch. Koos je zelf een ander icoon, dan blijft dat staan. Wisselen kan altijd bij Instellingen → Weergave op deze telefoon.
+
+**Reservecode: goed om te weten.** De code werkt op één telefoon tegelijk. Haal je je scores terug op een nieuwe telefoon, dan komen nieuwe scores van de oude telefoon er niet meer bij. Begin je een bank of doe je mee met een bank, dan vervalt de reservecode: je scores gaan mee en de kopie wordt gewist. Vanaf dan is je bankcode je reservecode.
 
 ### Kijken
 
@@ -73,17 +93,17 @@ Geen probleem: de app probeert het vanzelf opnieuw zodra je weer internet hebt.
 ?? Geen verbinding
 Bank aanmaken of meedoen lukt alleen met internet. Controleer wifi of mobiele data en probeer het opnieuw. Bij een slechte verbinding kan het tot een minuut duren voor je deze melding ziet.
 
-?? Geen bank gevonden met die code · De code heeft 8 tekens
+?? Geen bank gevonden met die code · Die code is niet compleet · Niets gevonden met die code
 Controleer de code op de telefoon van je partner, in Instellingen → Jullie bank. Er zitten geen O, I, 0 of 1 in de code.
 
 ?? Deze bank heeft al twee telefoons
-Neem je een plek over, bijvoorbeeld op een nieuwe telefoon? Kies dan of jij de bank aanmaakte of meedeed. Wie de code destijds deelde, heeft de bank meestal aangemaakt. Verkeerd gekozen? Tik op **Bank verlaten** en doe opnieuw mee.
+Neem je een plek over, bijvoorbeeld op een nieuwe telefoon? Kies dan of jij de bank aanmaakte of meedeed. Wie de code destijds deelde, heeft de bank meestal aangemaakt. Verkeerd gekozen? Tik op **Bank verlaten**, zonder *Mijn scores ook uit deze bank halen* aan te vinken: dat zijn nu die van je partner. Doe dan opnieuw mee en kies de andere.
 
 ?? Staat al in Trakt
 De aflevering is al naar Trakt gestuurd. Tik op **Openen op Trakt** in de melding (of tik op de poster van de serie en dan op **Openen op Trakt**), haal de aflevering daar uit je kijkgeschiedenis en tik daarna in Instellingen → Gegevens op **Nu verversen**.
 
 ?? Jullie bank is opgeheven
-Je partner heeft de bank opgeheven. Alles van de bank is gewist, ook jullie scores. Wat je vanaf nu scoort, bewaart de app op deze telefoon. Samen verder? Maak een nieuwe bank aan en deel de code.
+Je partner heeft de bank opgeheven. De bank is gewist, maar je eigen scores staan nog op deze telefoon. Wat je vanaf nu scoort, komt daar ook. Samen verder? Maak een nieuwe bank aan en deel de code.
 
 ?? Verbinding met jullie gedeelde opslag is weggevallen · Opslaan mislukt
 Controleer je internet en sluit en open de app.
@@ -102,7 +122,7 @@ Zonder Trakt kun je niet afvinken en geen watchlist gebruiken. Tik op **Trakt ko
 Nee. Jullie bank werkt met alleen een code: geen e-mail, geen wachtwoord.
 
 ?? Kan ik de app ook alleen gebruiken?
-Ja, kies Voorlopig alleen ik. Een bank aanmaken kan later in Instellingen → Jullie bank.
+Ja, kies bij het begin **Alleen**. De app heet dan Me on the Couch. Een bank aanmaken kan later in Instellingen → Samen op een bank.
 
 ?? Ik zie nog geen tips. Hoe komt dat?
 Koppel Trakt en scoor een paar series bij Wij. Tik daarna in Instellingen → Gegevens op Nu verversen. Is je Trakt nog leeg, bijvoorbeeld omdat je het account net maakte? Zoek dan bij Ontdek series die je zag en tik op **Afvinken**, of importeer je Netflix-geschiedenis via Instellingen → Gegevens.
@@ -127,7 +147,7 @@ Het aanbod verschilt per land. Controleer Land voor streamingdiensten in Instell
 ### Bank
 
 ?? Nieuwe telefoon of de app opnieuw geïnstalleerd?
-Koppel Trakt en vul jullie bankcode in bij Meedoen. De code staat op de andere telefoon in Instellingen → Jullie bank. Geen bank? Dan staan je scores alleen op je oude telefoon. Maak een bank aan, dan gaan ze voortaan mee.
+Tik bij het begin op **Ik heb een reservecode** en vul jullie bankcode in. De app vraagt of je de bank aanmaakte of meedeed, zodat jouw scores weer van jou zijn. De code staat op de andere telefoon in Instellingen → Jullie bank. Geen bank? Dan staan je scores alleen op je oude telefoon. Kijk je alleen, maak daar dan eerst een **reservecode** (Instellingen → Reservecode); samen maak je een bank aan. Koppel ook Trakt: daar staat je kijkgeschiedenis.
 
 ?? Bankcode kwijt?
 De code staat op elke telefoon op de bank, in Instellingen → Jullie bank. Bewaar hem ook buiten de app: stuur hem met **Code delen** naar jezelf. Is er geen telefoon met de code meer? Dan kun je niet terug naar die bank; maak een nieuwe aan.
@@ -136,7 +156,7 @@ De code staat op elke telefoon op de bank, in Instellingen → Jullie bank. Bewa
 Jullie nemen allebei je eigen scores mee: wie de bank aanmaakt én wie meedoet. Scores die je op je eigen telefoon voor je partner had ingevuld, gaan alleen mee als jij de bank aanmaakt.
 
 ?? Hoe verlaat of verwijder ik onze bank?
-Onderaan Instellingen → Jullie bank, en je tikt twee keer om te bevestigen. **Bank verlaten** haalt alleen jouw telefoon van de bank; je ziet daarna de scores van de bank niet meer op deze telefoon. **Bank opheffen** wist alles van jullie bank voor jullie allebei: scores, afvinkingen, keuzes, verborgen en gepauzeerde series en de code. Wat in Trakt staat, blijft daar.
+Onderaan Instellingen → Jullie bank, en je tikt twee keer om te bevestigen. **Bank verlaten** haalt alleen jouw telefoon van de bank. Je eigen scores gaan mee op je telefoon; die van je partner niet. Wil je dat je partner jouw scores ook niet meer ziet? Vink dan **Mijn scores ook uit deze bank halen** aan. Daarna heeft alleen jouw telefoon ze nog. Bewaar de bankcode als je misschien terug wilt. **Bank opheffen** wist alles van jullie bank voor jullie allebei: scores, afvinkingen, keuzes, verborgen en gepauzeerde series en de code. Je eigen scores blijven wel op je eigen telefoon (werk de app op beide telefoons bij). Wat in Trakt staat, blijft daar.
 
 ?? De app denkt dat mijn telefoon van mijn partner is. Hoe draai ik dat om?
 Ga naar Instellingen → Jullie bank. Bij **Deze telefoon is van** staat wie de app verwacht. Tik twee keer op de andere naam: de andere telefoon wisselt vanzelf mee. Alle scores blijven bij dezelfde naam. Allebei de telefoons hebben versie 1.4.1 of nieuwer nodig.
@@ -153,4 +173,4 @@ Staan ze aan in Instellingen → Meldingen? Kijk dan ook in de Android-instellin
 
 Loop je vast of heb je een idee? Tik in Instellingen → Over de app op **Feedback sturen**, of mail naar [twoonthecouch.app@gmail.com](mailto:twoonthecouch.app@gmail.com). We lezen alles.
 
-Wat de app met je gegevens doet, lees je in het [privacybeleid](https://github.com/twoonthecouchapp/two-on-the-couch/blob/main/PRIVACY.md) (Engels). Kort: je maakt geen account bij ons en er is geen reclame. Gebruik je een bank, dan staan jullie scores, afvinkingen en keuzes op een server van Google (Firebase), en alleen de telefoons op jullie bank kunnen ze lezen. Zonder bank blijven je scores en keuzes op je telefoon.
+Wat de app met je gegevens doet, lees je in het [privacybeleid](https://github.com/twoonthecouchapp/two-on-the-couch/blob/main/PRIVACY.md) (Engels). Kort: je maakt geen account bij ons en er is geen reclame. Gebruik je een bank, dan staan jullie scores, afvinkingen en keuzes op een server van Google (Firebase), en alleen de telefoons op jullie bank kunnen ze lezen. Zonder bank blijven je scores en keuzes op je telefoon, tenzij je een reservecode maakt: dan staat er ook een kopie van je scores op die server.

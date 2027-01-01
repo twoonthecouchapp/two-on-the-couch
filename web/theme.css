@@ -634,3 +634,20 @@ body.insettings nav.tabs button[aria-selected="true"]{background:none;border-col
 .hero .info{grid-template-columns:minmax(0,1fr)}
 .hero h3{overflow-wrap:anywhere}
 @media (max-width:400px){.hero .top{gap:12px}.hero .poster{width:30vw!important;height:45vw!important}:root[data-zoom] .hero .poster{width:96px!important;height:144px!important}.hero h3{font-size:min(1.625rem,5.8vw)}}
+/* settings: leaving the couch */
+.leavebox{display:grid;gap:8px;margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:12px}.leavebox[hidden]{display:none}.leavebox p{margin:0}
+/* watching alone: nothing that belongs to a second person, and one colour */
+.solo .duo,.solo .ini,.solo .orbit circle:nth-child(2),.solo #t-rate svg circle:nth-of-type(2){display:none!important}
+:root.solo{--a:var(--glow);--b:var(--glow)}
+.solo .whobar{justify-content:flex-end;height:42px;position:relative;z-index:1;pointer-events:none}.solo .whobar .filterbtn{width:46px;padding:0;justify-content:center;pointer-events:auto}.solo .whobar+.fsum{min-height:42px;display:flex;align-items:center;margin:calc(-42px - var(--solo-gap,18px)) 56px 0 0}.solo #recs>div,.solo #f-recs>div{margin-top:0}
+.modepick{display:grid;gap:10px}.modepick button{display:grid;gap:3px;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:inherit;font:inherit;cursor:pointer}.modepick b{font-size:1.0625rem}.modepick button[aria-pressed="true"]{border-color:var(--glow);background:var(--glow-soft)}
+.solo #t-rate svg{transform:translateX(12.5%)}
+/* reserve code (1.5): room between the texts, and the code always on one line */
+.appset.fold[data-fold=reserve][open]>*:not(summary){margin-top:12px}
+[data-fold=reserve] .trcode.sm{display:block;margin:4px 0 0;white-space:nowrap;letter-spacing:.06em;font-size:min(1.25rem,6.4vw)}
+[data-fold=reserve] details.adv[open]>*:not(summary),.whave[open]>*:not(summary){margin-top:10px}
+.whave>summary{cursor:pointer;font-weight:600;padding:12px 16px;border:1px solid var(--line);border-radius:14px;list-style:none;text-align:center}
+.whave>summary::-webkit-details-marker{display:none}
+.updbar .row2{display:flex;flex-wrap:wrap;gap:8px}
+/* who is watching: the names stay readable on a narrow phone with large text, instead of being cut off */
+#tWho button,#f-tWho button{font-size:min(.875rem,3.9vw);padding-inline:4px}

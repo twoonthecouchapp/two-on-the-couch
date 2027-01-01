@@ -1,7 +1,7 @@
 /* Films in Two on the Couch: the screens. Same look, class names and words as the shows (web/app.js, web/theme.css); all data comes from core.js.
    Every id starts with "f-" so shows and films can live on one page. window.SAFilms at the bottom is what the rest of the app uses. */
 import * as K from "./core.js";
-const {ST, saveST, P2, other, film, rate, seen, nm, CINEMA} = K;
+const {ST, saveST, P2, ALL, SOLO, other, film, rate, seen, nm, CINEMA} = K;
 const A = window.SAApp, tx = window.tx, I18N = window.I18N;
 const ROOT = document.getElementById("films"), DLGS = document.getElementById("filmDlg");
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -13,6 +13,7 @@ const who1 = p => window.SAWho ? window.SAWho(p) : ""; // first letter of the na
 const nFilms = n => tx(n === 1 ? "1 film" : "{n} films", {n});
 const UI = {tab: "tonight", fOpen: false, page: 0, sel: null, filter: "todo", q: "", rateN: 30, recN: 12, fm: "pop", find: {ids: [], page: 0, more: false, note: ""}, wlN: 30, open: new Set()};
 const ON = "aria-pressed";
+const lone = () => SOLO || ST.tWho === "s" ? "" : ST.tWho; // one of you is watching alone tonight (SAApp.eve)
 
 /* ---------- toast, dialogs ---------- */
 function toast(html, act) { const el = $("#toast"); el.innerHTML = "<span>" + html + "</span>" + (act ? '<button class="linkbtn" type="button" id="f-toastAct">' + esc(act.l) + "</button>" : ""); el.hidden = false; clearTimeout(window.SAToastT); window.SAToastT = setTimeout(() => { el.hidden = true; }, 6000);
@@ -57,10 +58,10 @@ function where(f) {
   if (!l.length && K.full(f.id)) l.push('<span class="pv none">' + esc(tx("Not in {country}", {country: K.CC()})) + "</span>");
   return l.join("");
 }
-const seenTag = id => { const a = seen("a", id), b = seen("b", id); return a && b ? tx("You've both seen this") : a || b ? tx("{name} has seen this", {name: nm(a ? "a" : "b")}) : ""; };
+const seenTag = id => { const a = seen("a", id), b = !SOLO && seen("b", id); return a && b ? tx("You've both seen this") : a || b ? tx("{name} has seen this", {name: nm(a ? "a" : "b")}) : ""; };
 const seenPill = id => seenTag(id) ? '<span class="pv sn">' + esc(seenTag(id)) + "</span>" : "";
 function score(r, p, f) {
-  const one = q => { const v = r && r[q.toUpperCase()].pr; return v == null ? "" : '<span class="p' + q + '">' + esc(nm(q)) + ' <b class="num">' + fmt1(v) + "</b></span>"; };
+  const one = q => { const v = r && r[q.toUpperCase()].pr; return v == null ? "" : '<span class="p' + q + '">' + (SOLO ? "" : esc(nm(q))) + ' <b class="num">' + fmt1(v) + "</b></span>"; };
   const ex = p === "s" ? one("a") + one("b") : one(p);
   return '<div class="score">' + (ex ? '<button type="button" class="sinfo" data-sinfo="1" aria-label="' + tx("What do these scores mean?") + '">' + tx("Expected") + ' <span aria-hidden="true">ⓘ</span></button>' + ex : "") + (f.r ? '<span class="num">TMDB ★ ' + fmt1(f.r) + "</span>" : "") + "</div>";
 }
@@ -83,7 +84,7 @@ const times = (f, cls) => CINEMA && K.playing(f.id) ? link("https://www.google.c
 const card = (id, r, who, i) => { const f = film(id); if (!f) return '<article class="rcard" aria-busy="true"><span class="noposter" style="width:76px;height:114px">' + FILMIC + '</span><div class="info"><span class="small muted">' + tx("Loading…") + "</span></div></article>";
   const h = "<h3>" + esc(f.t) + "</h3>", n = i !== undefined;
   return '<article class="rcard">' + pbtn(id, poster(f, 76, 114)) + '<div class="info"><div class="rhd">' + (n ? '<span class="rank num">#' + (i + 1) + "</span>" : h) + '<span class="rtop">' + moreBtn(id, "link") + "</span></div>" + (n ? h : "") + '<div class="meta num">' + meta(f) + '</div><div class="pvs">' + where(f) + seenPill(id) + "</div>" +
-    (r ? '<p class="why">' + esc(reason(r, who)) + "</p>" : "") + '<p class="desc clamp2">' + esc(f.o) + "</p>" + (r || f.r ? score(r, who || "s", f) : "") + '<div class="actions">' + (f.rd > K.today() ? "" : watchedBtn(id, who || "s", "link wlb")) + wlBtn(id, "link wlb") + trailer(f, "link") + times(f, "link") + "</div></div></article>"; };
+    (r ? '<p class="why">' + esc(reason(r, who)) + "</p>" : "") + '<p class="desc clamp2">' + esc(f.o) + "</p>" + (r || f.r ? score(r, who || ALL, f) : "") + '<div class="actions">' + (f.rd > K.today() ? "" : watchedBtn(id, who || ALL, "link wlb")) + wlBtn(id, "link wlb") + trailer(f, "link") + times(f, "link") + "</div></div></article>"; };
 
 /* ---------- names, tabs ---------- */
 /* the counters at the top belong to the page: scored films while films are open */
@@ -140,19 +141,19 @@ function starter() {
   const el = $("#f-startCard"), a = K.nRated("a"), b = K.nRated("b"), low = P2.filter(p => K.nRated(p) < K.FULL);
   el.hidden = !low.length; if (!low.length) return;
   const p = low.includes(HHseat()) ? HHseat() : low[0];
-  el.innerHTML = '<div class="sc-txt"><h3>' + (a + b ? tx("Tell us a bit more about your taste") : tx("First, what do you like?")) + '</h3><p class="small">' + esc(tx("Rate films you've seen, each for yourself. From {n} per person the tips really fit.", {n: K.FULL})) + '</p><p class="small muted num">' + P2.map(q => esc(nm(q)) + " " + Math.min(K.nRated(q), 99) + "/" + K.FULL).join(" · ") + '</p></div><div class="actions"><button class="btn primary" type="button" data-quick="' + p + '">' + esc(tx("Rate films for {name}", {name: nm(p)})) + "</button></div>";
+  el.innerHTML = '<div class="sc-txt"><h3>' + (a + b ? tx("Tell us a bit more about your taste") : tx("First, what do you like?")) + '</h3><p class="small">' + esc(tx("Rate films you've seen, each for yourself. From {n} per person the tips really fit.", {n: K.FULL})) + '</p><p class="small muted num">' + P2.map(q => (SOLO ? "" : esc(nm(q)) + " ") + Math.min(K.nRated(q), 99) + "/" + K.FULL).join(" · ") + '</p></div><div class="actions"><button class="btn primary" type="button" data-quick="' + p + '">' + esc(tx("Rate films for {name}", {name: nm(p)})) + "</button></div>";
 }
 const HHseat = () => K.me();
 function drawMatches() {
-  const m = K.matches();
+  const l = lone(), m = K.matches(l), t = l ? I18N.one : tx; $("#f-swBtn b").textContent = t("Pick together");
   $("#f-swBtn").classList.toggle("has", m.length > 0);
-  $("#f-swSub").textContent = m.length ? tx(m.length === 1 ? "1 match below" : "{n} matches below", {n: m.length}) : tx("Both say yes and it's a match");
-  $("#f-swMatches").innerHTML = m.length ? '<p class="swmatch-lab">' + tx("You both said yes to:") + '</p><div class="swmatch">' + matchList(m, true) + "</div>" : "";
+  $("#f-swSub").textContent = m.length ? t(m.length === 1 ? "1 match below" : "{n} matches below", {n: m.length}) : l ? tx("Tonight just for {name}", {name: nm(l)}) : tx("Both say yes and it's a match");
+  $("#f-swMatches").innerHTML = m.length ? '<p class="swmatch-lab">' + t("You both said yes to:") + '</p><div class="swmatch">' + matchList(m, true) + "</div>" : "";
 }
-const matchList = (m, x) => m.map(id => film(id)).filter(Boolean).slice(0, 12).map(f => '<span class="swm"><button type="button" data-pick="' + f.id + '">' + poster(f, 32, 48) + "<span>" + esc(f.t) + "</span></button>" + (x ? '<button type="button" class="swx" data-unmatch="' + f.id + '" aria-label="' + esc(tx("Remove match: {show}", {show: f.t})) + '">×</button>' : "") + "</span>").join("");
+const matchList = (m, x) => m.map(id => film(id)).filter(Boolean).slice(0, 12).map(f => '<span class="swm"><button type="button" data-pick="' + f.id + '">' + poster(f, 32, 48) + "<span>" + esc(f.t) + "</span></button>" + (x ? '<button type="button" class="swx" data-unmatch="' + f.id + '" aria-label="' + esc((lone() ? I18N.one : tx)("Remove match: {show}", {show: f.t})) + '">×</button>' : "") + "</span>").join("");
 const offline = () => '<div class="empty-card">' + (busy === null ? tx("No films here yet. Check your connection and try again.") + '<div class="actions" style="margin-top:.6rem"><button class="btn primary" type="button" data-refresh="1">' + tx("Try again") + "</button></div>" : tx("Finding films for you…")) + "</div>";
 function tonight() {
-  note(); filters(); starter(); drawMatches();
+  ST.tWho = A.eve.who(); note(); filters(); starter(); drawMatches();
   const who = ST.tWho, rows = K.pool.ids.length ? K.ranked(who) : [], n = rows.length;
   let set = n ? [0, 1, 2].map(i => rows[(UI.page * 3 + i) % n]).filter((r, i, a) => a.indexOf(r) === i) : [];
   if (UI.sel) { const f = film(UI.sel); if (f) set = [K.rowOf(UI.sel) || {f}, ...set.filter(r => r.f.id !== UI.sel)].slice(0, 3); }
@@ -186,7 +187,7 @@ function picker(p, id, t) {
 }
 function us() {
   const all = K.seenIds(), todo = P2.map(p => K.unscored(p).length);
-  $("#f-qctaSub").textContent = todo[0] + todo[1] ? tx("Seen, but no score yet: {a} {na} · {b} {nb}", {a: nm("a"), na: todo[0], b: nm("b"), nb: todo[1]}) : tx("One film per screen, big buttons. The more scores, the better the tips.");
+  $("#f-qctaSub").textContent = SOLO && todo[0] ? tx("Seen, but no score yet: {n}", {n: todo[0]}) : !SOLO && todo[0] + todo[1] ? tx("Seen, but no score yet: {a} {na} · {b} {nb}", {a: nm("a"), na: todo[0], b: nm("b"), nb: todo[1]}) : tx("One film per screen, big buttons. The more scores, the better the tips.");
   press("#f-rFilter", "f", UI.filter);
   const q = UI.q.trim().toLowerCase(), d = id => Math.abs(rate("a", id) - rate("b", id));
   let l = all.filter(id => !q || (((K.peek(id) || {}).t || "").toLowerCase().includes(q)));
@@ -194,7 +195,7 @@ function us() {
   if (UI.filter === "diff") l = l.filter(id => rate("a", id) >= 0 && rate("b", id) >= 0 && d(id) >= 2).sort((x, y) => d(y) - d(x));
   $("#f-rateCount").textContent = l.length ? tx(UI.filter === "todo" ? "{n} not yet rated by both of you · tap a film to rate" : UI.filter === "diff" ? "{n} where you differ by 2 points or more" : "{n} · tap a film to rate", {n: nFilms(l.length)}) : "";
   $("#f-rateList").innerHTML = l.slice(0, UI.rateN).map(id => { const f = film(id), op = UI.open.has(id), t = f ? f.t : tx("Loading…");
-    return '<div class="rrow"><button class="rr" type="button" data-open="' + id + '" aria-expanded="' + op + '">' + poster(f, 40, 60) + '<span class="info"><h3>' + esc(t) + '</h3><span class="meta num">' + (f ? f.y || "" : "") + '</span></span><span class="pills" aria-label="' + tx("Scores") + '">' + spill("a", rate("a", id)) + spill("b", rate("b", id)) + "</span></button>" + (op ? '<div class="rexp">' + picker("a", id, t) + picker("b", id, t) + "</div>" : "") + "</div>"; }).join("") ||
+    return '<div class="rrow"><button class="rr" type="button" data-open="' + id + '" aria-expanded="' + op + '">' + poster(f, 40, 60) + '<span class="info"><h3>' + esc(t) + '</h3><span class="meta num">' + (f ? f.y || "" : "") + '</span></span><span class="pills" aria-label="' + tx("Scores") + '">' + P2.map(p => spill(p, rate(p, id))).join("") + "</span></button>" + (op ? '<div class="rexp">' + P2.map(p => picker(p, id, t)).join("") + "</div>" : "") + "</div>"; }).join("") ||
     '<div class="empty-card">' + (!all.length ? "<strong>" + tx("No films yet.") + "</strong> " + tx("Start with Quick rating, or link Trakt in the settings.") : q ? tx("No film found.") : UI.filter === "diff" ? tx("No films with a big difference yet.") : "<strong>" + tx("All rated.") + "</strong> " + tx("Check Tonight for what to watch next.")) + "</div>";
   $("#f-rateMore").hidden = l.length <= UI.rateN;
   stats(); taste(all);
@@ -222,15 +223,15 @@ function taste(all) {
   $("#f-kpis").innerHTML = '<div class="kpi"><b class="num">' + both.length + "</b><span>" + tx("rated by both") + '</span></div><div class="kpi"><b class="num">' + (both.length ? Math.round(agree / both.length * 100) + "%" : "–") + "</b><span>" + tx("agree (max. 1 point apart)") + '</span></div><div class="kpi"><b class="num pair"><span class="pa">' + who1("a") + f1(A) + '</span> · <span class="pb">' + who1("b") + f1(B) + "</span></b><span>" + tx("average score") + "</span></div>";
   $("#f-kpiNote").textContent = both.length < 5 ? tx("Rate a few films together to see something meaningful here.") : "";
   const li = id => { const f = film(id); return "<li><span>" + esc(f ? f.t : tx("Loading…")) + '</span><span class="pair num"><span class="pa">' + who1("a") + rate("a", id) + '</span> · <span class="pb">' + who1("b") + rate("b", id) + "</span></span></li>"; }, sum = id => rate("a", id) + rate("b", id), diff = id => Math.abs(rate("a", id) - rate("b", id));
-  $("#f-bothFan").innerHTML = both.filter(id => rate("a", id) >= 3 && rate("b", id) >= 3).sort((x, y) => sum(y) - sum(x)).slice(0, 8).map(li).join("") || '<li class="empty">' + tx("No films you both gave a 3 or 4 yet.") + "</li>";
+  $("#f-bothFan").innerHTML = SOLO ? all.filter(id => rate("a", id) >= 3).sort((x, y) => rate("a", y) - rate("a", x)).slice(0, 8).map(id => "<li><span>" + esc((film(id) || {}).t || tx("Loading…")) + '</span><span class="num"><b>' + rate("a", id) + "</b></span></li>").join("") || '<li class="empty">' + tx("No films you both gave a 3 or 4 yet.") + "</li>" : both.filter(id => rate("a", id) >= 3 && rate("b", id) >= 3).sort((x, y) => sum(y) - sum(x)).slice(0, 8).map(li).join("") || '<li class="empty">' + tx("No films you both gave a 3 or 4 yet.") + "</li>";
   $("#f-disagree").innerHTML = both.filter(id => diff(id) >= 2).sort((x, y) => diff(y) - diff(x)).slice(0, 8).map(li).join("") || '<li class="empty">' + tx("No films with 2 or more points difference yet.") + "</li>";
   const g = {}; for (const id of all) { if (!K.full(id)) continue; for (const x of film(id).g) for (const p of P2) if (rate(p, id) >= 0) ((g[x] = g[x] || {a: [], b: []})[p]).push(rate(p, id)); }
   const bar = (p, v) => '<div class="gbar ' + p + '"><span>' + who1(p) + '</span><div class="track"><i style="width:' + (v === null ? 0 : v / 4 * 100) + '%"></i></div><em class="num">' + f1(v) + "</em></div>";
   const rows = Object.entries(g).filter(([, v]) => v.a.length + v.b.length >= 3).map(([k, v]) => ({k, a: avg(v.a), b: avg(v.b)})).sort((x, y) => (y.a + y.b) - (x.a + x.b)).slice(0, 12);
-  $("#f-genres").innerHTML = rows.length ? '<div class="axis"><span></span><div><span>0</span><span>2</span><span>4</span></div></div>' + rows.map(r => '<div class="grow"><span class="gname">' + tx(K.GN[r.k]) + '</span><div class="gbars">' + bar("a", r.a) + bar("b", r.b) + "</div></div>").join("") : '<p class="empty">' + tx("Once you rate a few films, you'll see who likes what per genre here.") + "</p>";
+  $("#f-genres").innerHTML = rows.length ? '<div class="axis"><span></span><div><span>0</span><span>2</span><span>4</span></div></div>' + rows.map(r => '<div class="grow"><span class="gname">' + tx(K.GN[r.k]) + '</span><div class="gbars">' + P2.map(p => bar(p, r[p])).join("") + "</div></div>").join("") : '<p class="empty">' + tx("Once you rate a few films, you'll see who likes what per genre here.") + "</p>";
   const tn = K.pool.ids.length ? K.rec().tuned : null;
-  $("#f-acc").innerHTML = P2.map(p => { const t = tn && tn[p]; if (!t || t.hit == null || t.n < 20) return '<div class="accrow"><b>' + esc(nm(p)) + '</b><span class="empty">' + tx("Not enough scores to measure yet.") + "</span></div>";
-    return '<div class="accrow"><span class="acchead"><b>' + esc(nm(p)) + '</b><b class="num">' + tx("{n}/15 right", {n: t.hit}) + '</b></span><span class="dots15 ' + p + '" aria-hidden="true">' + Array.from({length: 15}, (_, i) => '<i class="' + (i < t.hit ? "on" : "") + '"></i>').join("") + '</span><span class="small muted">' + tx("Guessing would give about {n}.", {n: Math.round(t.base * 15)}) + "</span></div>"; }).join("") + '<p class="small muted">' + tx("Of the 15 films the app rates highest for someone, how many actually got a 3 or 4.") + "</p>";
+  $("#f-acc").innerHTML = P2.map(p => { const t = tn && tn[p]; if (!t || t.hit == null || t.n < 20) return '<div class="accrow">' + (SOLO ? "" : "<b>" + esc(nm(p)) + "</b>") + '<span class="empty">' + tx("Not enough scores to measure yet.") + "</span></div>";
+    return '<div class="accrow"><span class="acchead">' + (SOLO ? "" : "<b>" + esc(nm(p)) + "</b>") + '<b class="num">' + tx("{n}/15 right", {n: t.hit}) + '</b></span><span class="dots15 ' + p + '" aria-hidden="true">' + Array.from({length: 15}, (_, i) => '<i class="' + (i < t.hit ? "on" : "") + '"></i>').join("") + '</span><span class="small muted">' + tx("Guessing would give about {n}.", {n: Math.round(t.base * 15)}) + "</span></div>"; }).join("") + '<p class="small muted">' + tx("Of the 15 films the app rates highest for someone, how many actually got a 3 or 4.") + "</p>";
   const hid = [...new Set([...K.db.skips.values()].sort((x, y) => y.at - x.at).map(x => x.id))]; $("#f-hidPanel").hidden = !hid.length;
   $("#f-hidList").innerHTML = hid.slice(0, 100).map(id => { const f = film(id), who = P2.filter(p => K.db.skips.has(p + "_" + id)).map(nm).join(" " + tx("and") + " "); return "<li><span>" + esc(f ? f.t : tx("Loading…")) + ' <span class="muted">· ' + esc(who) + '</span></span><button class="linkbtn" type="button" data-unhide="' + id + '" aria-label="' + esc(tx("Put {film} back", {film: f ? f.t : ""})) + '">' + tx("Put back") + "</button></li>"; }).join("");
 }
@@ -273,17 +274,17 @@ function drawFilm() {
   const id = actId, f = film(id); if (!f) { $("#f-actTitle").textContent = tx("Loading…"); $("#f-actBody").innerHTML = ""; return; }
   const r = K.pool.ids.length ? K.rowOf(id) : null, fut = f.rd > K.today(), it = (a, l, x) => '<button type="button" class="actitem" data-act="' + a + '" ' + (x || "") + ">" + l + "</button>";
   $("#f-actTitle").textContent = f.t;
-  $("#f-actBody").innerHTML = '<div class="ftop">' + poster(f, 104, 156) + '<div class="info"><div class="meta num">' + meta(f) + '</div><div class="meta">' + (f.g || []).slice(0, 3).map(g => tx(K.GN[g])).join(", ") + '</div><div class="pvs">' + where(f) + seenPill(id) + "</div>" + score(r, "s", f) + (r ? '<p class="why">' + esc(reason(r, "s")) + "</p>" : "") + "</div></div>" +
+  $("#f-actBody").innerHTML = '<div class="ftop">' + poster(f, 104, 156) + '<div class="info"><div class="meta num">' + meta(f) + '</div><div class="meta">' + (f.g || []).slice(0, 3).map(g => tx(K.GN[g])).join(", ") + '</div><div class="pvs">' + where(f) + seenPill(id) + "</div>" + score(r, ALL, f) + (r ? '<p class="why">' + esc(reason(r, ALL)) + "</p>" : "") + "</div></div>" +
     (f.o ? '<p class="desc">' + esc(f.o) + "</p>" : "") + '<div class="actions" style="display:flex;gap:8px;flex-wrap:wrap">' + trailer(f, "btn") + times(f, "btn") + wlBtn(id, "btn wlb") + "</div>" + (CINEMA && K.playing(id) ? '<p class="small muted">' + (ST.cinema ? esc(tx("See times searches at {cinema}.", {cinema: ST.cinema})) + " " : "") + '<button class="linkbtn" type="button" data-cinset="1">' + (ST.cinema ? tx("Change") : tx("Choose your cinema")) + "</button></p>" : "") +
-    (P2.some(p => rate(p, id) >= 0 || seen(p, id)) ? picker("a", id, f.t) + picker("b", id, f.t) : "") + '<div class="actlist">' + (fut ? "" : it("pick", tx("Make this tonight's film"))) +
-    (fut ? "" : it("done", tx("We watched this together")) + P2.filter(p => !seen(p, id)).map(p => it("seen", esc(tx("{name} has seen this before", {name: nm(p)})), 'data-ap="' + p + '"')).join("")) + (K.hidden(id) ? it("unhide", tx("Show this film again")) : it("hide", tx("Never show this film"))) +
+    (P2.some(p => rate(p, id) >= 0 || seen(p, id)) ? P2.map(p => picker(p, id, f.t)).join("") : "") + '<div class="actlist">' + (fut ? "" : it("pick", tx("Make this tonight's film"))) +
+    (fut ? "" : (lone() ? it("done1", esc(tx("{name} watched this tonight", {name: nm(lone())}))) : "") + it("done", tx("We watched this together")) + P2.filter(p => !seen(p, id)).map(p => it("seen", esc(tx("{name} has seen this before", {name: nm(p)})), 'data-ap="' + p + '"')).join("")) + (K.hidden(id) ? it("unhide", tx("Show this film again")) : it("hide", tx("Never show this film"))) +
     link("https://www.themoviedb.org/movie/" + id, "actitem", tx("Open on TMDB")) + "</div>";
 }
 /* watched: seen for whoever watched, to Trakt if linked, then a score. Can be undone for a few seconds */
 function done(id, who) {
   const ps = who === "s" ? P2 : [who], at = Date.now(), t0 = K.db.ticks.get(String(id)), r0 = P2.map(p => K.db.ratings.get(p + "_" + id)), wl = K.onWl(id), f = film(id) || {t: ""};
   K.setSeen(ps, id, true, at); K.toHistory(ps, id, at); if (wl) K.setWl(id, false); if (UI.sel === id) UI.sel = null; buzz();
-  toast(esc(tx("Watched: {film}", {film: f.t})), {l: tx("Undo"), f: () => {
+  toast(esc(SOLO ? tx("Watched: {film}", {film: f.t}) : who === "s" ? tx("{film} checked off for you both", {film: f.t}) : tx("{film} checked off for {name}", {film: f.t, name: nm(who)})), {l: tx("Undo"), f: () => {
     K.undoHistory(id, at); if (t0) K.put("ticks", id, {...t0}); else K.del("ticks", id);
     P2.forEach((p, i) => { const cur = K.db.ratings.get(p + "_" + id); if (cur && cur !== r0[i] && !K.isMine(cur)) return; if (r0[i]) K.put("ratings", p + "_" + id, r0[i]); else K.del("ratings", p + "_" + id); }); if (wl) K.setWl(id, true); closeDlg("f-finSheet"); toast(tx("Undone")); }});
   closeDlg("f-actSheet"); fin(id, ps);
@@ -293,27 +294,33 @@ function fin(id, ps) { finOf = {id, ps}; drawFin(); openDlg("f-finSheet", ".pick
 function drawFin() { const {id, ps} = finOf, t = (film(id) || {}).t || "", all = ps.every(p => rate(p, id) >= 0); $("#f-finTitle").textContent = tx("How was {film}?", {film: t}); $("#f-finClose").textContent = all ? tx("Done!") : tx("Later"); const f = film(id); $("#f-finPicks").innerHTML = (f ? '<div class="finfilm">' + poster(f, 56, 84) + '<span class="meta num">' + [f.y || "", f.min ? dur(f.min) : ""].filter(Boolean).join(" · ") + "</span></div>" : "") + ps.map(p => picker(p, id, t)).join("") + '<p class="small muted">' + tx("Your scores make the tips better. You can always change them under Us.") + "</p>"; }
 
 /* ---------- pick together ---------- */
-const ROUND = 10, SW = {me: "a", ids: [], i: 0, busy: false, no: 0};
-function swOpen() { SW.me = K.me(); swNew(); openDlg("f-sw", "[data-swv='1']"); }
+const ROUND = 10, ENOUGH = 3, SW = {yes: 0, lone: "", me: "a", key: "a", // key: whose yes and no; "a*" = alone tonight
+  ids: [], i: 0, busy: false, no: 0};
+function swOpen() { SW.lone = lone(); SW.me = SW.lone || K.me(); $("#f-swMe").hidden = !!SW.lone; swNew(); openDlg("f-sw", "[data-swv='1']"); }
 function swNew() {
-  const no = ++SW.no; SW.busy = false; SW.ids = K.deck(SW.me, ROUND); SW.i = 0;
-  const miss = () => SW.ids.filter(id => !K.full(id)), few = SW.ids.length < ROUND && !K.ended("s", SW.me); // your partner said yes to a film this phone doesn't know yet, or you've swiped nearly everything
+  const no = ++SW.no, who = SW.lone || "s", key = SW.key = SW.me + (SW.lone ? "*" : ""); SW.busy = false; SW.ids = K.deck(key, ROUND); SW.i = 0; SW.yes = 0;
+  const miss = () => SW.ids.filter(id => !K.full(id)), few = SW.ids.length < ROUND && !K.ended(who, key); // your partner said yes to a film this phone doesn't know yet, or you've swiped nearly everything
   if (!miss().length && !few) return swDraw();
   press("#f-swMe", "swp", SW.me); $("#f-swProg").textContent = ""; $("#f-swBtns").innerHTML = $("#f-swLinks").innerHTML = ""; $("#f-swMain").innerHTML = '<h2 id="f-swTitle" class="muted" role="status">' + tx("Finding films…") + "</h2>";
-  const here = () => no === SW.no && !drawn, fill = async () => { for (let i = 0; few && i < 6 && here() && SW.ids.length < ROUND && !K.ended("s", SW.me); i++) { try { await K.more("s", SW.me, K.LOW, true); } catch (e) { console.warn(e); i = 9; } if (here()) SW.ids = K.deck(SW.me, ROUND); } if (here()) await K.load(miss()); }; let drawn = false;
+  const here = () => no === SW.no && !drawn, fill = async () => { for (let i = 0; few && i < 6 && here() && SW.ids.length < ROUND && !K.ended(who, key); i++) { try { await K.more(who, key, K.LOW, true); } catch (e) { console.warn(e); i = 9; } if (here()) SW.ids = K.deck(key, ROUND); } if (here()) await K.load(miss()); }; let drawn = false;
   Promise.race([fill(), new Promise(z => setTimeout(z, few ? 15000 : 8000))]).then(() => { drawn = true; if (no === SW.no && !$("#f-sw").hidden) { swDraw(); refocus("#f-swBtns button.yes"); } });
 }
 function swDraw() {
   press("#f-swMe", "swp", SW.me);
   while (SW.i < SW.ids.length && (K.hidden(SW.ids[SW.i]) || !K.full(SW.ids[SW.i]))) SW.i++; // hidden on the other phone meanwhile
   const o = other(SW.me), id = SW.ids[SW.i]; $("#f-swProg").textContent = id ? tx("{i} of {n}", {i: SW.i + 1, n: SW.ids.length}) : "";
+  if ((SOLO || SW.lone) && (!id || SW.yes >= ENOUGH)) { // alone: a few yeses are enough, then pick one
+    const m = K.matches(SW.lone), none = !SW.ids.length; $("#f-swProg").textContent = ""; $("#f-swLinks").innerHTML = "";
+    $("#f-swMain").innerHTML = '<div class="swdone"><h2 id="f-swTitle">' + esc(m.length ? tx("Pick one") : none ? K.pool.ids.length ? tx("That's everything for now") : tx("No films yet") : tx("Nothing yet?")) + '</h2><p class="muted">' + esc(m.length ? tx("Tap what you want to watch, or let the app choose.") : none ? tx("Change something under Filters, or try again later.") : tx("Have a look at a few more.")) + "</p>" + (m.length ? '<div class="swmatch" style="justify-content:center;flex-wrap:wrap">' + matchList(m.slice(0, 6)) + "</div>" : "") + "</div>";
+    $("#f-swBtns").innerHTML = '<div class="wide">' + (m.length > 1 ? '<button type="button" class="yes" data-swany="1">' + tx("Surprise me") + "</button>" : "") + (none ? '<button type="button" data-close="f-sw">' + tx("Close") + "</button>" : '<button type="button" data-swmore="1">' + tx("Show more") + "</button>") + "</div>"; return;
+  }
   if (!id) {
     const m = K.matches(), none = !SW.ids.length;
     $("#f-swMain").innerHTML = '<div class="swdone"><h2 id="f-swTitle">' + esc(none ? (K.pool.ids.length ? tx("That's everything for now") : tx("No films yet")) : tx("Done, {name}!", {name: nm(SW.me)})) + '</h2><p class="muted">' + esc(m.length ? tx("Tap the film you want to watch tonight.") : none ? tx("Change something under Filters, or try again later.") : K.seat() ? tx("No match yet. {name} can pick on their own phone.", {name: nm(o)}) : tx("No match yet. Let {name} pick too.", {name: nm(o)})) + "</p>" + (m.length ? '<div class="swmatch" style="justify-content:center;flex-wrap:wrap">' + matchList(m) + "</div>" : "") + "</div>";
     $("#f-swBtns").innerHTML = '<div class="wide"><button type="button" data-swp="' + o + '" data-swgo="1">' + esc(tx("Now {name}", {name: nm(o)})) + "</button>" + (none ? "" : '<button type="button" data-swmore="1">' + tx("{n} more", {n: ROUND}) + "</button>") + "</div>"; $("#f-swLinks").innerHTML = ""; return;
   }
   const f = film(id), r = K.rowOf(id), nx = film(SW.ids[SW.i + 1]); if (nx && okPath(nx.pp)) new Image().src = "https://image.tmdb.org/t/p/w342" + nx.pp;
-  $("#f-swMain").innerHTML = '<div class="swcard" id="f-swCard">' + poster(f, 200, 300, true) + '<h2 id="f-swTitle">' + esc(f.t) + '</h2><div class="meta num">' + meta(f) + '</div><div class="tags">' + where(f) + seenPill(id) + "</div>" + (K.vote(o, id) === 1 ? '<span class="badge2">' + esc(tx("{name} wants this one", {name: nm(o)})) + "</span>" : "") + (r ? score(r, "s", f) + '<p class="why">' + esc(reason(r, "s")) + "</p>" : "") + '<p class="desc clamp3">' + esc(f.o) + "</p>" + trailer(f, "link") + "</div>";
+  $("#f-swMain").innerHTML = '<div class="swcard" id="f-swCard">' + poster(f, 200, 300, true) + '<h2 id="f-swTitle">' + esc(f.t) + '</h2><div class="meta num">' + meta(f) + '</div><div class="tags">' + where(f) + seenPill(id) + "</div>" + (!SW.lone && K.vote(o, id) === 1 ? '<span class="badge2">' + esc(tx("{name} wants this one", {name: nm(o)})) + "</span>" : "") + (r ? score(r, SW.lone || ALL, f) + '<p class="why">' + esc(reason(r, SW.lone || ALL)) + "</p>" : "") + '<p class="desc clamp3">' + esc(f.o) + "</p>" + trailer(f, "link") + "</div>";
   $("#f-swMain").scrollTop = 0;
   $("#f-swBtns").innerHTML = '<button type="button" data-swv="0">' + tx("No") + '</button><button type="button" class="yes" data-swv="1">' + tx("Yes!") + "</button>";
   $("#f-swLinks").innerHTML = '<button type="button" data-swseen="1">' + tx("Seen it") + '</button><button type="button" data-swhide="1">' + tx("Never show") + "</button>";
@@ -325,7 +332,7 @@ function swAway(v, label) { // stamp first, then the card flies off
 }
 function swVote(v) {
   const id = SW.ids[SW.i]; if (!id || SW.busy) return;
-  K.setVote(SW.me, id, v); const m = v === 1 && K.vote(other(SW.me), id) === 1; if (v) buzz(m);
+  K.setVote(SW.key, id, v); if (v) SW.yes++; const m = !SW.lone && v === 1 && K.vote(other(SW.me), id) === 1; if (v) buzz(m);
   if (m) { toast(esc(tx("Match! You both want to watch {show}", {show: film(id).t}))); if (A.askReview) setTimeout(() => A.askReview(), 2500); }
   swAway(v, v ? tx("Yes!") : tx("No"));
 }
@@ -348,8 +355,8 @@ function quickDraw() {
   $("#f-qProg").textContent = id ? tx("{i} of {n}", {i: QR.i + 1, n: QR.ids.length}) : "";
   if (!QR.ids) { M.innerHTML = '<h2 id="f-qTitle" class="muted" role="status">' + tx("Finding films…") + "</h2>"; B.innerHTML = ""; return; }
   if (!id) {
-    M.innerHTML = '<h2 id="f-qTitle">' + (QR.err ? tx("Can't load films right now") : esc(tx(n === 1 ? "1 film rated" : "{n} films rated", {n}))) + '</h2><p class="muted">' + esc(QR.err ? tx("Check your connection and try again.") : n < K.FULL ? tx("From {n} the tips really fit {name}.", {n: K.FULL, name: nm(QR.me)}) : tx("The more films, the better the tips.")) + "</p>";
-    B.innerHTML = '<div class="wide"><button type="button" data-qmore="1">' + (QR.err ? tx("Try again") : tx("{n} more", {n: QN})) + '</button><button type="button" data-qp="' + other(QR.me) + '">' + esc(tx("Now {name}", {name: nm(other(QR.me))})) + "</button></div>"; return;
+    M.innerHTML = '<h2 id="f-qTitle">' + (QR.err ? tx("Can't load films right now") : esc(tx(n === 1 ? "1 film rated" : "{n} films rated", {n}))) + '</h2><p class="muted">' + esc(QR.err ? tx("Check your connection and try again.") : n < K.FULL ? tx("From {n} the tips really fit {name}.", {n: K.FULL, name: nm(QR.me)}) : tx("The more films, the better the tips.")) + "</p>" + (n ? '<button class="btn" type="button" data-qscores="1">' + tx("See my scores") + "</button>" : "");
+    B.innerHTML = '<div class="wide"><button type="button" data-qmore="1">' + (QR.err ? tx("Try again") : tx("{n} more", {n: QN})) + '</button><button type="button" data-qp="' + other(QR.me) + '"' + (SOLO ? " hidden" : "") + ">" + esc(tx("Now {name}", {name: nm(other(QR.me))})) + "</button></div>"; return;
   }
   if (!(ST.told || {})[QR.me]) { // once per person: a 0 is not the same as not seen
     M.innerHTML = '<div class="qtell"><h2 id="f-qTitle">' + tx("Before you start") + "</h2><p><b>" + tx("Haven't seen a film? Tap Didn't watch.") + "</b></p><p>" + tx("A 0 means: seen it, didn't like it. Giving a 0 to a film you don't know teaches the app the wrong taste.") + '</p><p class="muted">' + tx("Wrong button? Tap Previous.") + '</p><button class="btn primary" type="button" data-qok="1">' + tx("Got it") + "</button></div>"; B.innerHTML = ""; $("#f-qProg").textContent = ""; return;
@@ -408,33 +415,36 @@ const onClick = e => {
   if (d.wl) { const on = !K.onWl(id); K.setWl(id, on); toast(on ? tx("On the watchlist") : tx("Removed from the watchlist")); if (!$("#f-actSheet").hidden) drawFilm(); refocus('[data-wl="' + id + '"]'); return; }
   if (d.done) return done(id, d.who);
   if (d.pick) return pick(id);
-  if (d.unmatch) { K.setVote(HHseat(), id, 0); return; }
+  if (d.unmatch) { K.setVote(lone() ? lone() + "*" : HHseat(), id, 0); return; }
   if (d.unhide) { K.unhide(id); return toast(tx("This film can come by again")); }
   if (d.open) { UI.open.has(id) ? UI.open.delete(id) : UI.open.add(id); return us(), refocus('[data-open="' + id + '"]'); }
   if (d.sinfo) return toast(tx("Expected: the score each of you will probably give, from 0 (didn't like) to 4 (loved it). TMDB ★: the average of all TMDB users, out of 10."));
   if (d.act) {
     const i = actId;
     if (d.act === "pick") { closeDlg("f-actSheet"); if (openDialog()) return; return pick(i); }
-    if (d.act === "done") return done(i, "s");
+    if (d.act === "done") return done(i, ALL);
+    if (d.act === "done1") return done(i, lone() || ALL);
     if (d.act === "seen") { K.setSeen([d.ap], i, true); autoSend(i); drawFilm(); return refocus('[data-rp="' + d.ap + '"]'); }
     if (d.act === "hide") { K.hide(P2, i); closeDlg("f-actSheet"); return toast(tx("You won't see this film again"), {l: tx("Undo"), f: () => K.unhide(i)}); }
     if (d.act === "unhide") { K.unhide(i); return drawFilm(); }
   }
   if (d.swp) { if (SW.busy) return; SW.me = d.swp; K.setMe(SW.me); swNew(); return refocus("#f-swBtns button"); }
   if (d.swv) return swVote(+d.swv);
-  if (d.swmore) { swNew(); return refocus("#f-swBtns button"); }
-  if (d.swseen) { const i = SW.ids[SW.i]; if (!i || SW.busy) return; const me = SW.me, had = K.db.ticks.get(String(i)); K.setSeen([me], i, true); K.setVote(me, i, 0); autoSend(i); toast(tx("You can score it later under Us"), {l: tx("Undo"), f: () => { if (had) K.put("ticks", i, {...had}); else K.del("ticks", i); K.del("swipe", me + "_" + i); K.cancelHistory(i); }}); return swAway(0, tx("Seen it")); }
+  if (d.swany) { const m = K.matches(SW.lone).slice(0, 6); return m.length ? pick(m[Math.floor(Math.random() * m.length)]) : undefined; }
+  if (d.swmore) { if ((SOLO || SW.lone) && SW.ids[SW.i]) { SW.yes = 0; swDraw(); } else swNew(); return refocus("#f-swBtns button"); }
+  if (d.swseen) { const i = SW.ids[SW.i]; if (!i || SW.busy) return; const me = SW.me, key = SW.key, had = K.db.ticks.get(String(i)); K.setSeen([me], i, true); K.setVote(key, i, 0); autoSend(i); toast(tx("You can score it later under Us"), {l: tx("Undo"), f: () => { if (had) K.put("ticks", i, {...had}); else K.del("ticks", i); K.dropVote(key, i); K.cancelHistory(i); }}); return swAway(0, tx("Seen it")); }
   if (d.swhide) { const i = SW.ids[SW.i]; if (!i || SW.busy) return; const me = SW.me; K.hide([me], i); toast(tx("You won't see this film again"), {l: tx("Undo"), f: () => K.unhide(i)}); return swAway(0, tx("Never")); }
   if (d.qp) { if (d.qp !== QR.me || !QR.ids) { QR.me = d.qp; quickLoad(); } return; }
   if (d.qv) return quickSet(+d.qv);
   if (d.qback) { if (QR.i) QR.i--; return quickDraw(), refocus("#f-qBtns button"); }
+  if (d.qscores) { closeDlg("f-qr"); UI.filter = "all"; UI.q = ""; UI.rateN = 30; $("#f-q").value = ""; goTab("rate"); us(); $("#f-rFilter").scrollIntoView({block: "start"}); scrollBy(0, -90); return; }
   if (d.qmore) return quickLoad();
   if (d.qok) { ST.told = {...ST.told, [QR.me]: true}; saveST(); quickDraw(); return refocus("#f-qBtns button"); }
   if (d.fm) { UI.fm = d.fm; UI.find.q = ""; $("#f-findQ").value = ""; return loadFind(true); }
   if (d.fclear) { UI.find.q = ""; $("#f-findQ").value = ""; loadFind(true); return $("#f-findQ").focus(); }
   if (d.fretry) return loadFind(true);
   if (d.f) { UI.filter = d.f; UI.rateN = 30; return us(); }
-  if (d.p) { if (b.closest("#f-tWho")) { ST.tWho = d.p; UI.page = 0; UI.sel = null; } else { ST.rWho = d.p; UI.recN = 12; } saveST(); return draw(); }
+  if (d.p) { if (b.closest("#f-tWho")) { A.eve.setWho(d.p); ST.tWho = d.p; UI.page = 0; UI.sel = null; } else { ST.rWho = d.p; UI.recN = 12; } saveST(); return draw(); }
   if (d.svcmore) { UI.svcAll = !UI.svcAll; return filters(); }
   if (d.mood) { ST.mood = d.mood; UI.page = 0; UI.sel = null; saveST(); K.more(ST.tWho, null, K.LOW, true).catch(er => { console.warn(er); toast(tx("Can't load films right now. Check your connection and try again.")); }); draw(); return refocus('[data-mood="' + d.mood + '"]'); }
   if (d.mon) { UI.mon = d.mon; stats(); return refocus('[data-mon="' + d.mon + '"]'); }
@@ -478,7 +488,7 @@ function start() {
     if (visible() && UI.tab === "find" && !UI.find.page) loadFind(true);
     K.fetchServices().then(drawSoon).catch(e => console.warn(e)); });
 }
-const wake = () => { if (!ready) return; K.sync(); if (visible()) reload(); };
+const wake = () => { if (!ready) return; K.sync(); if (ST.tWho !== A.eve.who()) draw(); if (visible()) reload(); };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
 addEventListener("online", wake);
 setInterval(() => { if (ready && visible() && openDialog() === null && UI.tab === "tonight" && document.activeElement === document.body) drawSoon(); }, 300000); // "done at" keeps up

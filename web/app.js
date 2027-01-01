@@ -11,6 +11,8 @@ const MOODS=[
   {k:"echt",l:tx("True story"),g:["documentary","reality"],kw:["based on true story","true crime","biography","based on real events","historical figure"]}
 ];
 const $=s=>document.querySelector(s);
+/* watching alone: only person a, with their own scores and tips. What is stored here of a second person stays, but isn't used or shown */
+const SOLO=I18N.solo,PP=SOLO?["a"]:["a","b"],ALL=SOLO?"a":"s",KEYOF=p=>p==="s"?"S":p.toUpperCase();
 const TRAKT_HDR={"trakt-api-version":"2","trakt-api-key":(window.TOTC_CONFIG||{}).traktClientId||""};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt1=n=>I18N.num1(n);
@@ -19,7 +21,7 @@ const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return fa
 
 let PAUSED=new Set(),MON=null,W=[],C=[],byId=new Map(),gen="",META={},RW={},mAt="",EP={},EPAT=0,TICKS=[],FRESH={at:0,items:{}};
 const S={names:{a:lsGet("totc.nameA",tx("Partner 1")),b:lsGet("totc.nameB",tx("Partner 2"))},r:{a:{},b:{}},skip:{a:new Set(),b:new Set(),s:new Set()},services:null,wl:new Map()};
-const UI={tab:"tonight",filter:"todo",q:"",rateN:30,who:"s",recN:12,tWho:lsGet("totc.tWho","s"),tTime:+lsGet("totc.tTime","0"),tMood:lsGet("totc.tMood","alles"),tAll:false,tPage:0,recMine:true,svcOpen:false};
+const UI={tab:"tonight",filter:"todo",q:"",rateN:30,who:ALL,recN:12,tWho:window.SAApp.eve.who(),tTime:+lsGet("totc.tTime","0"),tMood:lsGet("totc.tMood","alles"),tAll:false,tPage:0,recMine:true,svcOpen:false};
 let KIND="series"; // or "films"
 let liveRatings=false; // are the scores in yet? Until then: no "0 rated"
 /* Opening the shared couch takes a second or two. Whatever you tap before that waits for it */
@@ -51,6 +53,7 @@ function toggleSkip(p,id){
   
   const ref=db.collection("skips").doc(p+"_"+id);
   queue(ref.path,()=> on?ref.set({p,id,at:Date.now()}):ref.delete());
+  if(SOLO&&!on){const both=db.collection("skips").doc("s_"+id);queue(both.path,()=>both.delete());} // hidden for two before
 }
 function saveServices(){
   renderTonight();renderRecs();
@@ -60,14 +63,14 @@ function saveServices(){
 /* what is stored: [take it in, draw it] */
 const LIVE={
   "meta/services":[s=>{const d=s.exists?s.data():null;if(d||SNAP)S.services=d&&Array.isArray(d.list)?d.list:null;svcFix();},()=>{renderTonight();renderRecs();renderSvcCard();}],
-  ratings:[q=>{const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&(x.p==="a"||x.p==="b")&&Number.isInteger(x.id)&&Number.isInteger(x.s)&&x.s>=-1&&x.s<=4)r[x.p][x.id]=x.s;} // only real scores: this comes from the other phone
+  ratings:[q=>{const r={a:{},b:{}};for(const d of q.docs){const x=d.data();if(x&&PP.includes(x.p)&&Number.isInteger(x.id)&&Number.isInteger(x.s)&&x.s>=-1&&x.s<=4)r[x.p][x.id]=x.s;} // only real scores: this comes from the other phone
     S.r=r;liveRatings=true;},()=>{renderHead();renderRate();renderStart();scheduleRetune();}],
   ticks:[q=>{TICKS=q.docs.map(d=>({id:d.id,...d.data()})).filter(t=>[t.sid,t.s,t.e,t.at].every(Number.isFinite));},()=>{renderTonight();renderRate();maybeSync(false);}],
   "meta/fresh":[s=>{if(s.exists){const d=s.data();const it={};for(const k in d.items||{}){const x=d.items[k]||{};it[k]={la:(Array.isArray(x.la)?x.la:[0,0]).map(n=>+n||0),nx:/^\d{4}-\d\d-\d\d$/.test(x.nx)?x.nx:null};}FRESH={at:+d.at||0,items:it};}},()=>{renderTonight();renderRate();}],
   watch:[q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.sid)m.set(x.sid,{...x,id:d.id});}S.wl=m;},()=>{invalidateRec&&invalidateRec();renderRecs();renderTonight();renderSvcCard();if(UI.tab==="find")renderFind();maybeSync(false);}],
   paused:[q=>{PAUSED=new Set(q.docs.map(d=>+(d.data()||{}).sid).filter(Boolean));},()=>renderTonight()],
-  swipe:[q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.id&&(x.p==="a"||x.p==="b"))m.set(x.p+"_"+x.id,x);}SW.votes=m;},()=>{renderMatches();if(!$("#sw").hidden)swRender(true);}],
-  skips:[q=>{const k={a:new Set(),b:new Set(),s:new Set()};for(const d of q.docs){const x=d.data();if(x&&k[x.p])k[x.p].add(x.id);}S.skip=k;},()=>{renderRecs();renderTonight();}],
+  swipe:[q=>{const m=new Map();for(const d of q.docs){const x=d.data();if(x&&x.id&&PP.includes(x.p))m.set(x.p+"_"+x.id,x);}SW.votes=m;},()=>{renderMatches();if(!$("#sw").hidden)swRender(true);}],
+  skips:[q=>{const k={a:new Set(),b:new Set(),s:new Set()};for(const d of q.docs){const x=d.data();if(x&&k[x.p])k[SOLO&&x.p==="s"?"a":x.p].add(x.id);}S.skip=k;},()=>{renderRecs();renderTonight();}],
 };
 /* On a couch the last known state is kept on this phone and shown at once when the app opens; the couch itself follows a moment later.
    Only to look at: what goes to Trakt or the couch never comes from here */
@@ -126,7 +129,7 @@ async function addTick(sid,s,e){
   const t={sid,s,e,at:Date.now(),status:"wacht",by:QR.me||"a",...phone()};
   const ref=db.collection("ticks").doc();
   TICKS=TICKS.concat([{id:ref.id,...t}]);renderTonight();renderRate();
-  toast(esc(tx("{show} {ep} checked off",{show:byId.get(sid)?.t||"",ep:epCode([s,e])})),'<button class="linkbtn" type="button" data-undo="'+ref.id+'">'+tx("Undo")+'</button>');
+  toast(esc(tx(SOLO?"{show} {ep} checked off":"{show} {ep} checked off for you both",{show:byId.get(sid)?.t||"",ep:epCode([s,e])})),'<button class="linkbtn" type="button" data-undo="'+ref.id+'">'+tx("Undo")+'</button>');
   await queue(ref.path,()=>ref.set(t));
   maybeSync(true);
   finaleCheck(sid,[[s,e]]);
@@ -218,7 +221,7 @@ function openFinale(id,season){
 }
 function renderFinPicks(){
   if(!FIN)return;const id=FIN.id;
-  $("#finPicks").innerHTML=["a","b"].map(p=>{const cur=S.r[p][id];let h="";
+  $("#finPicks").innerHTML=PP.map(p=>{const cur=S.r[p][id];let h="";
     for(let v=0;v<5;v++)h+='<button type="button" data-p="'+p+'" data-id="'+id+'" data-v="'+v+'" aria-pressed="'+(cur===v)+'" title="'+LBL[v]+'">'+v+'</button>';
     return '<div class="frow2"><b class="'+p+'">'+esc(S.names[p])+'</b><div class="pick '+p+'" role="group" aria-label="'+esc(tx("Score by {name}",{name:S.names[p]}))+'">'+h+'</div></div>';}).join("")+'<p class="finlegend">0 = '+LBL[0]+' · 2 = '+LBL[2]+' · 4 = '+LBL[4]+'</p>';
 }
@@ -228,7 +231,7 @@ function finPick(p,v){
   if(S.r[p][f.id]!==v)setScore(p,f.id,v);else if(window.SABuzz)SABuzz();
   f.done[p]=true;$("#finClose").textContent=tx("Done");renderFinPicks();
   const b=$('#finPicks [data-p="'+p+'"][data-v="'+v+'"]');if(b)b.focus({preventScroll:true});
-  if(f.done.a&&f.done.b){clearTimeout(f.t);f.t=setTimeout(()=>{if(FIN===f)closeFinale();},900);}
+  if(PP.every(q=>f.done[q])){clearTimeout(f.t);f.t=setTimeout(()=>{if(FIN===f)closeFinale();},900);}
 }
 function closeFinale(){$("#finSheet").hidden=true;document.body.style.overflow="";FIN=null;}
 async function markUpTo(S,E){
@@ -252,7 +255,7 @@ async function markUpTo(S,E){
     queue(ref.path,()=>ref.set(t));}
   if(window.SABuzz)SABuzz();
   if(EPS.sid===id)closeEps();renderTonight();renderRate();
-  toast(esc(tx(todo.length>1?"{show} up to {ep} checked off ({n} episodes)":"{show} {ep} checked off",{show:c?c.t:"",ep:epCode([S,E]),n:todo.length})),'<button class="linkbtn" type="button" data-undos="'+ids.join(",")+'">'+tx("Undo")+'</button>');
+  toast(esc(tx(todo.length>1?SOLO?"{show} up to {ep} checked off ({n} episodes)":"{show} up to {ep} checked off for you both ({n} episodes)":SOLO?"{show} {ep} checked off":"{show} {ep} checked off for you both",{show:c?c.t:"",ep:epCode([S,E]),n:todo.length})),'<button class="linkbtn" type="button" data-undos="'+ids.join(",")+'">'+tx("Undo")+'</button>');
   maybeSync(true);
   finaleCheck(id,todo,seasons);
 }
@@ -391,14 +394,16 @@ function timeOk(id,t){if(!t)return true;const rt=runtime(id);if(!rt)return false
 /* ---------- render ---------- */
 let HP=new Set();
 function posterUrl(id){if(HP.has(id))return "p/"+id+".webp";const m=META[id]||{};return m.pp?"https://image.tmdb.org/t/p/w185"+m.pp:m.tp?"https://"+m.tp:(P[id]||"");}
-function poster(s,w,h){const u=posterUrl(s.id);return u?'<img class="poster" src="'+u+'" alt="" width="'+w+'" height="'+h+'" style="width:'+w+'px;height:'+h+'px" loading="lazy" decoding="async">':'';}
+function poster(s,w,h){const u=posterUrl(s.id);return u?'<img class="poster" src="'+u+'" alt="" width="'+w+'" height="'+h+'" style="width:'+w+'px;height:'+h+'px" loading="lazy" decoding="async">':noPoster(w,h);}
+/* no picture: a neutral tile of the same size, so the card doesn't collapse */
+function noPoster(w,h){return '<span class="noposter poster" style="width:'+w+'px;height:'+h+'px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>';}
 function renderNames(){
   for(const [sel,p] of [["#nameA","a"],["#nameB","b"],["#fwA","a"],["#fwB","b"],["#twA","a"],["#twB","b"],["#qmA","a"],["#qmB","b"]]){const el=$(sel);if(el)el.textContent=S.names[p];}
   const i=initials();$("#iniA").textContent=i.a;$("#iniB").textContent=i.b;
 }
 function renderHead(){
   if(films()){SAFilms.head();return}
-  for(const p of["a","b"]){const n=W.filter(s=>s.id in S.r[p]).length;$("#stat"+p.toUpperCase()).textContent=liveRatings?n+"/"+W.length:"–";}
+  for(const p of PP){const n=W.filter(s=>s.id in S.r[p]).length;$("#stat"+p.toUpperCase()).textContent=liveRatings?n+"/"+W.length:"–";}
   fitTitle();
 }
 /* the title shrinks until it fits next to the counters (narrow phones, large text, three-digit counts) */
@@ -423,7 +428,7 @@ function initials(){const nm=p=>{const n=(S.names[p]||"").trim();return n===tx(p
   const cut=(x,n)=>x[0].toUpperCase()+x.slice(1,n).join("").toLowerCase();
   for(let n=1;n<4;n++)if(cut(a,n)!==cut(b,n))return {a:cut(a,n),b:cut(b,n)};
   return {a:a[0].toUpperCase()+"1",b:b[0].toUpperCase()+"2"};}
-function who(p){return '<small class="ini" aria-hidden="true">'+esc(initials()[p])+'</small><span class="onlysr">'+esc(S.names[p])+': </span>';}
+function who(p){if(SOLO)return "";return '<small class="ini" aria-hidden="true">'+esc(initials()[p])+'</small><span class="onlysr">'+esc(S.names[p])+': </span>';}
 function spill(p,v){return '<span class="spill '+(v===undefined?"":v===-1?"ns ":"set ")+p+'">'+who(p)+(v===undefined?"–":v===-1?tx("n/w"):v)+'</span>';}
 const OPEN=new Set();
 /* no watched shows yet (Trakt not linked or still empty): explain instead of "Loading shows…" forever */
@@ -439,21 +444,21 @@ function noShowsCard(){const A=window.SAApp;checkLinked();if(LINKED&&!(A&&A.demo
 function renderRate(){
   if(!W.length){$("#rateList").innerHTML=noShowsCard();$("#rateCount").textContent="";$("#qcta").hidden=true;return;}
   $("#qcta").hidden=false;
-  const todoA=W.filter(s=>!(s.id in S.r.a)).length,todoB=W.filter(s=>!(s.id in S.r.b)).length;
+  const todoA=W.filter(s=>!(s.id in S.r.a)).length,todoB=SOLO?0:W.filter(s=>!(s.id in S.r.b)).length;
   $("#qctaTitle").textContent=todoA||todoB?tx("Quick rating"):tx("Everything is rated");
-  $("#qctaSub").textContent=(todoA||todoB)?tx("{a}: {na} to go · {b}: {nb} to go. One show per screen, big buttons.",{a:S.names.a,na:todoA,b:S.names.b,nb:todoB}):tx("New shows show up here after a refresh.");
+  $("#qctaSub").textContent=SOLO&&todoA?tx("{n} to go. One show per screen, big buttons.",{n:todoA}):(todoA||todoB)?tx("{a}: {na} to go · {b}: {nb} to go. One show per screen, big buttons.",{a:S.names.a,na:todoA,b:S.names.b,nb:todoB}):tx("New shows show up here after a refresh.");
   $("#quickBtn").hidden=!(todoA||todoB);
   const q=UI.q.trim().toLowerCase();
   let list=W.filter(s=>!q||s.t.toLowerCase().includes(q));
-  if(UI.filter==="todo")list=list.filter(s=>!(s.id in S.r.a)||!(s.id in S.r.b));
+  if(UI.filter==="todo")list=list.filter(s=>PP.some(p=>!(s.id in S.r[p])));
   if(UI.filter==="diff")list=list.filter(s=>S.r.a[s.id]>=0&&S.r.b[s.id]>=0&&Math.abs(S.r.a[s.id]-S.r.b[s.id])>=2);
   const total=list.length;list=list.slice(0,UI.rateN);
   $("#rateCount").textContent= total? tx(UI.filter==="todo"?"{n} not yet rated by both of you · tap a show to rate":UI.filter==="diff"?"{n} where you differ by 2 points or more":"{n} · tap a show to rate",{n:tx(total===1?"1 show":"{n} shows",{n:total})}):"";
   const el=$("#rateList");
   if(!total){el.innerHTML='<div class="empty-card">'+(UI.filter==="todo"?"<strong>"+tx("All rated.")+"</strong> "+tx("Check Tonight for what to watch next."):UI.filter==="diff"?tx("No shows with a big difference yet."):tx("No show found."))+'</div>';}
   else el.innerHTML=list.map(s=>{const st=statusOf(s);const open=OPEN.has(s.id);
-    return '<div class="rrow"><button class="rr" type="button" data-open="'+s.id+'" aria-expanded="'+open+'">'+poster(s,40,60)+'<span class="info"><h3>'+esc(s.t)+'</h3><span class="stt '+(st.cls||"")+'">'+esc(st.l)+'</span></span><span class="pills">'+spill("a",S.r.a[s.id])+spill("b",S.r.b[s.id])+'</span></button>'+
-      (open?'<div class="rexp"><div class="meta">'+[s.y,esc(s.n),runtime(s.id)?runtime(s.id)+" min":"",s.lw?tx("last watched {date}",{date:dateNL(s.lw)}):""].filter(Boolean).join(" · ")+'</div>'+picker("a",s)+picker("b",s)+'</div>':'')+'</div>';}).join("");
+    return '<div class="rrow"><button class="rr" type="button" data-open="'+s.id+'" aria-expanded="'+open+'">'+poster(s,40,60)+'<span class="info"><h3>'+esc(s.t)+'</h3><span class="stt '+(st.cls||"")+'">'+esc(st.l)+'</span></span><span class="pills">'+PP.map(p=>spill(p,S.r[p][s.id])).join("")+'</span></button>'+
+      (open?'<div class="rexp"><div class="meta">'+[s.y,esc(s.n),runtime(s.id)?runtime(s.id)+" min":"",s.lw?tx("last watched {date}",{date:dateNL(s.lw)}):""].filter(Boolean).join(" · ")+'</div>'+PP.map(p=>picker(p,s)).join("")+'</div>':'')+'</div>';}).join("");
   $("#rateMore").hidden=total<=UI.rateN;
 }
 function reason(p,o){
@@ -466,7 +471,7 @@ function reason(p,o){
       if(src.length===1){const s=src[0],a=S.r.a[s.id],b=S.r.b[s.id];return tx("Similar to {list}",{list:s.t})+(a>=0&&b>=0?" ("+nm.a+" "+a+" · "+nm.b+" "+b+")":"");}
       return tx(src.every(s=>S.r.a[s.id]>=3&&S.r.b[s.id]>=3)?"Similar to {list}, which you both liked":"Similar to {list}",{list});
     }
-    if(src.length===1){const v=S.r[p][src[0].id];return tx("Similar to {list}",{list:src[0].t})+(v>=0?" ("+(p==="a"?nm.a:nm.b)+": "+v+")":"");}
+    if(src.length===1){const v=S.r[p][src[0].id];return tx("Similar to {list}",{list:src[0].t})+(v>=0?SOLO?" ("+tx("your score: {n}",{n:v})+")":" ("+(p==="a"?nm.a:nm.b)+": "+v+")":"");}
     return tx("Similar to {list}, which {name} rated highly",{list,name:p==="a"?nm.a:nm.b});
   }
   if(o.topG)return tx(p==="s"?"Fits your taste for {genre}":"Fits the taste for {genre}",{genre:(GN[o.topG]||o.topG).toLowerCase()});
@@ -474,7 +479,7 @@ function reason(p,o){
 }
 function scoreHtml(r,p){
   const nm=S.names;
-  const a='<span class="pa">'+esc(nm.a)+' <b class="num">'+fmt1(r.A.pr)+'</b></span>',b='<span class="pb">'+esc(nm.b)+' <b class="num">'+fmt1(r.B.pr)+'</b></span>';
+  const a='<span class="pa">'+(SOLO?"":esc(nm.a))+' <b class="num">'+fmt1(r.A.pr)+'</b></span>',b='<span class="pb">'+esc(nm.b)+' <b class="num">'+fmt1(r.B.pr)+'</b></span>';
   return '<div class="score"><button type="button" class="sinfo" data-sinfo="1" aria-label="'+esc(tx("What do these scores mean?"))+'">'+tx("Expected")+' <span aria-hidden="true">ⓘ</span></button>'+(p==="s"?a+b:p==="a"?a:b)+'<span class="num">Trakt ★ '+fmt1(r.c.r)+'</span></div>';
 }
 const CC=I18N.abroad();
@@ -520,7 +525,7 @@ function renderRecs(){
   if(!W.length){$("#recList").innerHTML=noShowsCard();$("#recMine").closest("label").hidden=true;return;}
   invalidateRec();const R=getRec();const p=UI.who;
   for(const b of document.querySelectorAll("#rWho button"))b.setAttribute("aria-pressed",b.dataset.p===p);
-  const key=p==="s"?"S":p.toUpperCase();
+  const key=KEYOF(p);
   const hasSvc=S.services&&S.services.length;
   $("#recMine").closest("label").hidden=true;
   let rows=R.rows.filter(r=>!S.skip[p].has(r.c.id));
@@ -546,7 +551,7 @@ function eligibleWatch(s,who){
 }
 function renderTonight(){
   if(!W.length)return;
-  const who=UI.tWho;
+  const who=UI.tWho=EVE.who();$("#tWho").setAttribute("aria-label",tx("Who's watching"));
   for(const b of document.querySelectorAll("#tWho button"))b.setAttribute("aria-pressed",b.dataset.p===who);
   for(const b of document.querySelectorAll("#tTime button"))b.setAttribute("aria-pressed",+b.dataset.t===UI.tTime);
   $("#tMood").innerHTML=MOODS.map(m=>'<button type="button" data-mood="'+m.k+'" aria-pressed="'+(m.k===UI.tMood)+'">'+m.l+'</button>').join("");
@@ -617,46 +622,53 @@ function renderTaste(){
   $("#kpiNote").textContent=both.length<5?tx("Rate a few shows together to see something meaningful here."):"";
   getRec();
   let acc="";
-  for(const p of["a","b"]){const t=MD&&MD.tuned[p];
-    if(!t||t.hit==null){acc+='<div class="accrow"><b>'+esc(nm[p])+'</b><span class="empty">'+tx("Not enough scores to measure yet.")+'</span></div>';continue;}
+  for(const p of PP){const t=MD&&MD.tuned[p];
+    if(!t||t.hit==null){acc+='<div class="accrow">'+(SOLO?"":'<b>'+esc(nm[p])+'</b>')+'<span class="empty">'+tx("Not enough scores to measure yet.")+'</span></div>';continue;}
     let dots='<span class="dots15 '+p+'" aria-hidden="true">';for(let i=0;i<15;i++)dots+='<i class="'+(i<t.hit?"on":"")+'"></i>';dots+='</span>';
-    acc+='<div class="accrow"><span class="acchead"><b>'+esc(nm[p])+'</b><b class="num">'+tx("{n}/15 right",{n:t.hit})+'</b></span>'+dots+'</div>';}
+    acc+='<div class="accrow"><span class="acchead">'+(SOLO?"":'<b>'+esc(nm[p])+'</b>')+'<b class="num">'+tx("{n}/15 right",{n:t.hit})+'</b></span>'+dots+'</div>';}
   $("#acc").innerHTML=acc+'<p class="small muted">'+tx("Of the 15 shows the app rates highest, how many actually got a 3 or 4. Guessing would give about {n}.",{n:Math.round(((MD&&MD.tuned.a&&MD.tuned.a.base)||0.4)*15)})+'</p>';
+  const oneLi=s=>'<li><span>'+esc(s.t)+'</span><span class="num"><b>'+S.r.a[s.id]+'</b></span></li>';
   const pairLi=s=>'<li><span>'+esc(s.t)+'</span><span class="pair num"><span class="pa">'+who("a")+S.r.a[s.id]+'</span> · <span class="pb">'+who("b")+S.r.b[s.id]+'</span></span></li>';
-  const fans=both.filter(s=>S.r.a[s.id]>=3&&S.r.b[s.id]>=3).sort((x,y)=>(S.r.b[y.id]+S.r.a[y.id])-(S.r.b[x.id]+S.r.a[x.id])).slice(0,8);
-  $("#bothFan").innerHTML=fans.length?fans.map(pairLi).join(""):'<li class="empty">'+tx("No shows you both gave a 3 or 4 yet.")+'</li>';
+  const fans=SOLO?W.filter(s=>S.r.a[s.id]>=3).sort((x,y)=>S.r.a[y.id]-S.r.a[x.id]||String(y.lw||"").localeCompare(String(x.lw||""))).slice(0,8):both.filter(s=>S.r.a[s.id]>=3&&S.r.b[s.id]>=3).sort((x,y)=>(S.r.b[y.id]+S.r.a[y.id])-(S.r.b[x.id]+S.r.a[x.id])).slice(0,8);
+  $("#bothFan").innerHTML=fans.length?fans.map(SOLO?oneLi:pairLi).join(""):'<li class="empty">'+tx("No shows you both gave a 3 or 4 yet.")+'</li>';
   const dis=both.filter(s=>Math.abs(S.r.a[s.id]-S.r.b[s.id])>=2).sort((x,y)=>Math.abs(S.r.a[y.id]-S.r.b[y.id])-Math.abs(S.r.a[x.id]-S.r.b[x.id])).slice(0,8);
   $("#disagree").innerHTML=dis.length?dis.map(pairLi).join(""):'<li class="empty">'+tx("No shows with 2 or more points difference yet.")+'</li>';
   const g={};
-  for(const s of W)for(const gg of s.g){for(const p of["a","b"]){const v=S.r[p][s.id];if(v>=0){g[gg]=g[gg]||{a:[],b:[]};g[gg][p].push(v);}}}
+  for(const s of W)for(const gg of s.g){for(const p of PP){const v=S.r[p][s.id];if(v>=0){g[gg]=g[gg]||{a:[],b:[]};g[gg][p].push(v);}}}
   const rows=Object.entries(g).filter(([k,v])=>v.a.length+v.b.length>=3).map(([k,v])=>({k,a:v.a.length?v.a.reduce((x,y)=>x+y,0)/v.a.length:null,b:v.b.length?v.b.reduce((x,y)=>x+y,0)/v.b.length:null,na:v.a.length,nb:v.b.length}))
     .sort((x,y)=>((y.a??0)+(y.b??0))-((x.a??0)+(x.b??0))).slice(0,12);
   const bar=(cls,v)=>'<div class="gbar '+cls+'"><span>'+who(cls)+'</span><div class="track"><i style="width:'+(v===null?0:v/4*100)+'%"></i></div><em class="num">'+(v===null?"–":fmt1(v))+'</em></div>';
-  $("#genres").innerHTML=rows.length?('<div class="axis"><span></span><div><span>0</span><span>2</span><span>4</span></div></div>'+rows.map(r=>'<div class="grow"><span class="gname">'+(GN[r.k]||r.k)+'</span><div class="gbars" title="'+esc(nm.a)+': '+r.na+' · '+esc(nm.b)+': '+r.nb+'">'+bar("a",r.a)+bar("b",r.b)+'</div></div>').join("")):'<p class="empty">'+tx("Once you rate a few shows, you'll see who likes what per genre here.")+'</p>';
+  $("#genres").innerHTML=rows.length?('<div class="axis"><span></span><div><span>0</span><span>2</span><span>4</span></div></div>'+rows.map(r=>'<div class="grow"><span class="gname">'+(GN[r.k]||r.k)+'</span><div class="gbars" title="'+(SOLO?r.na:esc(nm.a)+': '+r.na+' · '+esc(nm.b)+': '+r.nb)+'">'+PP.map(p=>bar(p,r[p])).join("")+'</div></div>').join("")):'<p class="empty">'+tx("Once you rate a few shows, you'll see who likes what per genre here.")+'</p>';
 }
 /* ---------- samen kiezen: allebei ja of nee, matches bovenaan ---------- */
-const SW={me:lsGet("totc.me","a"),votes:new Map(),deck:[],i:0};
+/* one of you is watching alone tonight: picking is just for that person and stays on this phone */
+const EVE=window.SAApp.eve,lone=()=>SOLO||UI.tWho==="s"?"":UI.tWho,loneVote=(p,id)=>{const x=EVE.votes("s",p)[id];return x?x[0]:null;};
+const SW={lone:"",me:SOLO?"a":lsGet("totc.me","a"),votes:new Map(),deck:[],i:0};
 const SW_DAYS=7; // a yes counts for a week; then the show can come by again
 function swFresh(x){return x&&Date.now()-(x.at||0)<SW_DAYS*864e5;}
 function swVoteOf(p,id){const x=SW.votes.get(p+"_"+id);return swFresh(x)?x.v:null;}
-function swMatches(){const out=[];for(const [k,x] of SW.votes){if(x.p!=="a"||x.v!==1||!swFresh(x))continue;if(swVoteOf("b",x.id)===1){const c=byId.get(x.id)||C.find(q=>q.id===x.id);if(c&&!W.some(w=>w.id===x.id))out.push({c,at:Math.max(x.at,SW.votes.get("b_"+x.id).at)});}}
+const ROUND=10,ENOUGH=3; // cards per round; alone: after this many yeses it is time to pick one
+function swMatches(p=lone()){const out=[];
+  if(p){for(const [id,[v,at]] of Object.entries(EVE.votes("s",p))){if(v!==1)continue;const c=byId.get(+id)||C.find(q=>q.id===+id);if(c&&!W.some(w=>w.id===c.id))out.push({c,at});}return out.sort((a,b)=>b.at-a.at).map(x=>x.c);}
+  if(SOLO){for(const x of SW.votes.values()){if(x.v!==1||!swFresh(x))continue;const c=byId.get(x.id)||C.find(q=>q.id===x.id);if(c&&!W.some(w=>w.id===x.id))out.push({c,at:x.at});}return out.sort((a,b)=>b.at-a.at).map(x=>x.c);}
+  for(const [k,x] of SW.votes){if(x.p!=="a"||x.v!==1||!swFresh(x))continue;if(swVoteOf("b",x.id)===1){const c=byId.get(x.id)||C.find(q=>q.id===x.id);if(c&&!W.some(w=>w.id===x.id))out.push({c,at:Math.max(x.at,SW.votes.get("b_"+x.id).at)});}}
   return out.sort((a,b)=>b.at-a.at).map(x=>x.c);}
 function renderMatches(){
-  const m=swMatches();const n=$("#swBtn");
-  if(n){n.classList.toggle("has",m.length>0);$("#swSub").textContent=m.length?tx(m.length===1?"1 match below":"{n} matches below",{n:m.length}):tx("Both say yes and it's a match");}
-  $("#swMatches").innerHTML=m.length?'<p class="swmatch-lab">'+tx("You both said yes to:")+'</p><div class="swmatch">'+m.slice(0,8).map(c=>'<span class="swm"><button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button><button type="button" class="swx" data-swx="'+c.id+'" aria-label="'+esc(tx("Remove match: {show}",{show:c.t}))+'">×</button></span>').join("")+'</div>':"";
+  const m=swMatches(),l=lone(),t=l?I18N.one:tx;const n=$("#swBtn");$("#swLab").textContent=t("Pick together");
+  if(n){n.classList.toggle("has",m.length>0);$("#swSub").textContent=m.length?t(m.length===1?"1 match below":"{n} matches below",{n:m.length}):l?tx("Tonight just for {name}",{name:S.names[l]}):tx("Both say yes and it's a match");}
+  $("#swMatches").innerHTML=m.length?'<p class="swmatch-lab">'+t("You both said yes to:")+'</p><div class="swmatch">'+m.slice(0,8).map(c=>'<span class="swm"><button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button><button type="button" class="swx" data-swx="'+c.id+'" aria-label="'+esc(t("Remove match: {show}",{show:c.t}))+'">×</button></span>').join("")+'</div>':"";
 }
 function swBuild(){
-  const R=getRec();let rows=R.rows.filter(r=>!S.skip.s.has(r.c.id)&&!S.skip[SW.me].has(r.c.id));
-  rows=diversify(rows,"S");
+  const R=getRec();let rows=R.rows.filter(r=>!S.skip.s.has(r.c.id)&&!S.skip[SW.me].has(r.c.id));SW.none=!rows.length;
+  // the filters of Tonight count here too (length, mood), and only what is out already
+  rows=diversify(rows.filter(r=>aired(r.c)&&timeOk(r.c.id,UI.tTime)&&moodOk(r.c,UI.tMood)),KEYOF(SW.lone||ALL));
   // first what the other person already liked, then the rest
   const other=SW.me==="a"?"b":"a";
-  const todo=rows.filter(r=>swVoteOf(SW.me,r.c.id)===null);
-  const liked=todo.filter(r=>swVoteOf(other,r.c.id)===1),rest=todo.filter(r=>swVoteOf(other,r.c.id)!==1);
-  SW.none=!rows.length;
-  SW.deck=liked.concat(rest).slice(0,30).map(r=>r.c);SW.i=0;
+  const todo=rows.filter(r=>(SW.lone?loneVote:swVoteOf)(SW.me,r.c.id)===null);
+  const liked=SW.lone?[]:todo.filter(r=>swVoteOf(other,r.c.id)===1),rest=SW.lone?todo:todo.filter(r=>swVoteOf(other,r.c.id)!==1);
+  SW.deck=liked.concat(rest).slice(0,ROUND).map(r=>r.c);SW.i=0;SW.yes=0;SW.more=liked.length+rest.length>ROUND;
 }
-function swOpen(){SW.me=QR.me;swBuild();$("#sw").hidden=false;document.body.style.overflow="hidden";swRender();}
+function swOpen(){SW.lone=lone();SW.me=SW.lone||QR.me;$("#swMe").hidden=!!SW.lone;swBuild();$("#sw").hidden=false;document.body.style.overflow="hidden";swRender();}
 function swClose(){$("#sw").hidden=true;document.body.style.overflow="";renderMatches();}
 function swRender(soft){
   for(const b of document.querySelectorAll("#swMe button")){b.setAttribute("aria-pressed",b.dataset.swp===SW.me);b.textContent=S.names[b.dataset.swp];}
@@ -664,32 +676,36 @@ function swRender(soft){
   const left=SW.deck.length-SW.i;const other=SW.me==="a"?"b":"a";
   $("#swProg").textContent=left>0?tx("{i} of {n}",{i:SW.i+1,n:SW.deck.length}):"";
   // nothing to choose from yet: say what to do, instead of "Done" and a Start over that does nothing
-  if(left<=0&&SW.none){$("#swMain").innerHTML='<div class="swdone"><h2 id="swTitle">'+esc(tx("Pick together"))+'</h2><p class="muted">'+esc(tx("No recommendations yet. Rate a few shows you've watched under Us, and refresh."))+'</p></div>';
+  if(left<=0&&SW.none){$("#swMain").innerHTML='<div class="swdone"><h2 id="swTitle">'+esc((SW.lone?I18N.one:tx)("Pick together"))+'</h2><p class="muted">'+esc(tx("No recommendations yet. Rate a few shows you've watched under Us, and refresh."))+'</p></div>';
     $("#swBtns").innerHTML='<div class="wide"><button type="button" data-swrate="1">'+esc(tx("Us"))+'</button></div>';return;}
+  if((SOLO||SW.lone)&&(left<=0||SW.yes>=ENOUGH)){const m=swMatches(),go=left>0||SW.more;$("#swProg").textContent="";
+    $("#swMain").innerHTML='<div class="swdone"><h2 id="swTitle">'+esc(m.length?tx("Pick one"):tx("Nothing yet?"))+'</h2><p class="muted">'+esc(m.length?tx("Tap what you want to watch, or let the app choose."):go?tx("Have a look at a few more."):tx("That's everything for now. Change something under Filters, or start over."))+'</p>'+
+      (m.length?'<div class="swmatch" style="justify-content:center;flex-wrap:wrap">'+m.slice(0,6).map(c=>'<button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button>').join("")+'</div>':'')+'</div>';
+    $("#swBtns").innerHTML='<div class="wide">'+(m.length>1?'<button type="button" class="yes" id="swAny">'+tx("Surprise me")+'</button>':'')+(go?'<button type="button" id="swMore">'+tx("Show more")+'</button>':'<button type="button" id="swReset">'+tx("Start over")+'</button>')+'</div>';return;}
   if(left<=0){const m=swMatches();
     $("#swMain").innerHTML='<div class="swdone"><h2 id="swTitle">'+esc(tx("Done, {name}!",{name:S.names[SW.me]}))+'</h2><p class="muted">'+(m.length?tx("Your matches are on Tonight, under Pick together."):esc(tx("No match yet. Let {name} pick too.",{name:S.names[other]})))+'</p>'+
       (m.length?'<div class="swmatch" style="justify-content:center;flex-wrap:wrap">'+m.slice(0,6).map(c=>'<button type="button" data-swsel="'+c.id+'">'+poster(c,32,48)+'<span>'+esc(c.t)+'</span></button>').join("")+'</div>':'')+'</div>';
-    $("#swBtns").innerHTML='<div class="wide"><button type="button" data-swp="'+other+'">'+esc(tx("Now {name}",{name:S.names[other]}))+'</button><button type="button" id="swReset">'+tx("Start over")+'</button></div>';return;}
-  const c=SW.deck[SW.i];const u=posterUrl(c.id);const otherYes=swVoteOf(other,c.id)===1;
-  $("#swMain").innerHTML='<div class="swcard" id="swCard">'+(u?'<img class="poster" src="'+u+'" alt="" draggable="false">':'')+'<h2 id="swTitle">'+esc(c.t)+'</h2><div class="meta num">'+cardMeta(c)+'</div><div class="pvs">'+pvHtml(c.id)+'</div><p class="desc clamp3">'+esc(c.o||"")+'</p>'+
+    $("#swBtns").innerHTML='<div class="wide"><button type="button" data-swp="'+other+'">'+esc(tx("Now {name}",{name:S.names[other]}))+'</button>'+(SW.more?'<button type="button" id="swMore">'+tx("{n} more",{n:ROUND})+'</button>':'<button type="button" id="swReset">'+tx("Start over")+'</button>')+'</div>';return;}
+  const c=SW.deck[SW.i];const u=posterUrl(c.id);const otherYes=!SW.lone&&swVoteOf(other,c.id)===1;
+  $("#swMain").innerHTML='<div class="swcard" id="swCard">'+(u?'<img class="poster" src="'+u+'" alt="" draggable="false">':noPoster(200,300))+'<h2 id="swTitle">'+esc(c.t)+'</h2><div class="meta num">'+cardMeta(c)+'</div><div class="pvs">'+pvHtml(c.id)+'</div><p class="desc clamp3">'+esc(c.o||"")+'</p>'+
     (otherYes?'<span class="badge2">'+esc(tx("{name} wants this one",{name:S.names[other]}))+'</span>':'')+trailerLink(c)+'</div>';
   $("#swBtns").innerHTML='<button type="button" data-swv="0" aria-label="'+tx("No")+'">'+tx("No")+'</button><button type="button" class="yes" data-swv="1" aria-label="'+tx("Yes")+'">'+tx("Yes!")+'</button>';
 }
 async function swVote(v){
-  const c=SW.deck[SW.i];if(!c||SW.busy)return;SW.busy=true;const p=SW.me,other=p==="a"?"b":"a";
-  const d={p,id:c.id,v,at:Date.now()};SW.votes.set(p+"_"+c.id,d);
+  const c=SW.deck[SW.i];if(!c||SW.busy)return;SW.busy=true;const p=SW.me,other=p==="a"?"b":"a";if(v)SW.yes++;
+  const alone=SW.lone,d={p,id:c.id,v,at:Date.now()};if(alone)EVE.vote("s",p,c.id,v);else SW.votes.set(p+"_"+c.id,d);
   // a clear Yes/No stamp first, then the card flies off, so you can see your answer landed
   const card=$("#swCard");if(card){card.insertAdjacentHTML("beforeend",'<span class="swstamp '+(v?"yes":"no")+'" aria-hidden="true">'+esc(v?tx("Yes!"):tx("No"))+'</span>');
     setTimeout(()=>{card.style.transform="translateX("+(v?120:-120)+"%) rotate("+(v?8:-8)+"deg)";card.style.opacity="0";},550);}
-  if(v===1&&swVoteOf(other,c.id)===1){if(window.SABuzz)SABuzz(true);toast(esc(tx("Match! You both want to watch {show}",{show:c.t})));
+  if(!alone&&v===1&&swVoteOf(other,c.id)===1){if(window.SABuzz)SABuzz(true);toast(esc(tx("Match! You both want to watch {show}",{show:c.t})));
     if(window.SAApp&&SAApp.askReview)setTimeout(()=>SAApp.askReview(),2500);}
-  const ref=db.collection("swipe").doc(p+"_"+c.id);queue(ref.path,()=>ref.set(d));
+  if(!alone){const ref=db.collection("swipe").doc(p+"_"+c.id);queue(ref.path,()=>ref.set(d));}
   setTimeout(()=>{SW.busy=false;SW.i++;swRender();},card?800:180);
 }
 /* remove a match: your yes becomes a no, so it is gone for both of you */
-function swDismiss(id){const p=QR.me==="b"?"b":"a";const d={p,id,v:0,at:Date.now()};SW.votes.set(p+"_"+id,d);
+function swDismiss(id){if(lone()){EVE.vote("s",lone(),id,0);return renderMatches();}const p=QR.me==="b"?"b":"a";const d={p,id,v:0,at:Date.now()};SW.votes.set(p+"_"+id,d);
   const ref=db.collection("swipe").doc(p+"_"+id);queue(ref.path,()=>ref.set(d));renderMatches();}
-async function swReset(){const p=SW.me;for(const [k,x] of [...SW.votes]){if(x.p!==p)continue;SW.votes.delete(k);const ref=db.collection("swipe").doc(k);queue(ref.path,()=>ref.delete());}swBuild();swRender();}
+async function swReset(){if(SW.lone){EVE.clear("s",SW.lone);swBuild();swRender();return;}const p=SW.me;for(const [k,x] of [...SW.votes]){if(x.p!==p)continue;SW.votes.delete(k);const ref=db.collection("swipe").doc(k);queue(ref.path,()=>ref.delete());}swBuild();swRender();}
 /* swipe with a finger */
 (function(){let x0=null,dx=0;const M=()=>$("#swMain");
   document.addEventListener("pointerdown",e=>{if($("#sw").hidden||!e.target.closest("#swCard"))return;x0=e.clientX;dx=0;});
@@ -807,13 +823,13 @@ function renderSvcCard(){
 }
 
 /* ---------- snel beoordelen ---------- */
-const QR={me:lsGet("totc.me","a"),queue:[],i:0,done:0,start:false};
+const QR={me:SOLO?"a":lsGet("totc.me","a"),queue:[],i:0,done:0,start:false};
 /* starter round: about 10 scores per person make the picks personal from day one; most-watched shows first.
    Per person, on this phone: shown until that person has rated enough, finished the round once, or tapped "Not now". */
 const START_N=10;
 const rated=p=>Object.values(S.r[p]).filter(v=>v>=0).length;
 const startTarget=()=>Math.min(START_N,W.length);
-const startNeed=p=>{if(lsGet("totc.startDone_"+p,false))return 0;if(rated("a")+rated("b")>=2*START_N)return 0;return Math.max(0,startTarget()-rated(p));};
+const startNeed=p=>{if(lsGet("totc.startDone_"+p,false))return 0;if(!PP.includes(p))return 0;if(rated("a")+rated("b")>=PP.length*START_N)return 0;return Math.max(0,startTarget()-rated(p));};
 function qrBuild(){
   let q=W.filter(s=>!(s.id in S.r[QR.me]));
   if(QR.start)q=q.slice().sort((x,y)=>(y.p||0)-(x.p||0)||String(y.lw||"").localeCompare(String(x.lw||"")));
@@ -836,11 +852,11 @@ function qrRender(){
     $("#qBtns").innerHTML='<div class="wide"><button type="button" id="qDone">'+tx("Close")+'</button>'+(on?'<button type="button" id="qOtherStart">'+esc(tx("Now {name}",{name:S.names[other]}))+'</button>':'<button type="button" id="qDone2">'+tx("Go to Tonight")+'</button>')+'</div>';
     renderStart();return;}
   if(QR.start)$("#qProg").textContent=tx("{i} of {n}",{i:Math.min(startTarget(),rated(QR.me)+1),n:startTarget()});
-  if(left<=0){const other=QR.me==="a"?"b":"a";const otherLeft=W.filter(s=>!(s.id in S.r[other])).length;
-    $("#qMain").innerHTML='<h2 id="qTitle">'+tx("Done!")+'</h2><p class="muted">'+esc(tx(QR.done?"{name} has rated everything ({n} new).":"{name} has rated everything.",{name:S.names[QR.me],n:QR.done}))+'</p>';
+  if(left<=0){const other=QR.me==="a"?"b":"a";const otherLeft=SOLO?0:W.filter(s=>!(s.id in S.r[other])).length;
+    $("#qMain").innerHTML='<h2 id="qTitle">'+tx("Done!")+'</h2><p class="muted">'+esc(tx(QR.done?"{name} has rated everything ({n} new).":"{name} has rated everything.",{name:S.names[QR.me],n:QR.done}))+'</p><button type="button" class="btn" id="qScores">'+tx("See my scores")+'</button>';
     $("#qBtns").innerHTML='<div class="wide"><button type="button" id="qDone">'+tx("Close")+'</button>'+(otherLeft?'<button type="button" id="qOther">'+esc(tx("Now {name}",{name:S.names[other]}))+' ('+otherLeft+')</button>':'<button type="button" id="qDone2">'+tx("Go to Tonight")+'</button>')+'</div>';return;}
   const s=byId.get(QR.queue[QR.i]);const st=statusOf(s);const u=posterUrl(s.id);
-  $("#qMain").innerHTML=(u?'<img class="poster" src="'+u+'" alt="">':'')+'<h2 id="qTitle">'+esc(s.t)+'</h2><div class="meta">'+[s.y,esc(s.n),esc(st.l)].filter(Boolean).join(" · ")+'</div><div class="muted">'+esc(tx("What did {name} think?",{name:S.names[QR.me]}))+'</div>';
+  $("#qMain").innerHTML=(u?'<img class="poster" src="'+u+'" alt="">':noPoster(180,270))+'<h2 id="qTitle">'+esc(s.t)+'</h2><div class="meta">'+[s.y,esc(s.n),esc(st.l)].filter(Boolean).join(" · ")+'</div><div class="muted">'+esc(tx("What did {name} think?",{name:S.names[QR.me]}))+'</div>';
   let h="";for(let v=0;v<5;v++)h+='<button type="button" data-qv="'+v+'">'+v+'<small>'+LBL[v]+'</small></button>';
   h+='<div class="wide"><button type="button" data-qv="-1">'+tx("Didn't watch")+'</button><button type="button" data-qv="skip">'+tx("Later")+'</button></div>';
   $("#qBtns").innerHTML=h;
@@ -869,12 +885,15 @@ document.addEventListener("click",e=>{
   if(b.id==="pausedBtn"){UI.showPaused=!UI.showPaused;renderTonight();return}
   if(b.id==="finClose"){closeFinale();return}
   if(b.id==="swBtn"){swOpen();return}
+  if(b.id==="qScores"){qrClose();setTab("rate");UI.q="";$("#q").value="";$('#rFilter [data-f="all"]').click();$("#rFilter").scrollIntoView({block:"start"});scrollBy(0,-90);return}
   if(b.dataset.swx){swDismiss(+b.dataset.swx);return}
   if(b.id==="swClose"||b.dataset.swclose){swClose();return}
   if(b.dataset.swrate){swClose();setTab("rate");return}
   if(b.dataset.swp){SW.me=b.dataset.swp;QR.me=SW.me;lsSet("totc.me",SW.me);swBuild();swRender();return}
   if(b.dataset.swv!==undefined){swVote(+b.dataset.swv);return}
   if(b.id==="swReset"){swReset();return}
+  if(b.id==="swMore"){if(SW.i<SW.deck.length)SW.yes=0;else swBuild();swRender();return}
+  if(b.id==="swAny"){const m=swMatches().slice(0,6),c=m[Math.floor(Math.random()*m.length)],x=c&&document.querySelector('#swMain [data-swsel="'+c.id+'"]');if(x)x.click();return}
   if(b.dataset.swsel){swClose();setTab("tonight");UI.tSel=+b.dataset.swsel;renderTonight();window.scrollTo({top:$("#heroWrap").getBoundingClientRect().top+scrollY-90,behavior:"smooth"});return}
   if(b.dataset.eps){if(!$("#actSheet").hidden)closeMore();openEps(+b.dataset.eps);return}
   if(b.dataset.epsS){EPS.S=+b.dataset.epsS;renderEps();return}
@@ -888,7 +907,7 @@ document.addEventListener("click",e=>{
   if(b.id==="unhide"){const p=UI.who;[...S.skip[p]].forEach(id=>toggleSkip(p,id));return}
   if(b.dataset.f){UI.filter=b.dataset.f;UI.rateN=30;document.querySelectorAll("#rFilter button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderRate();return}
   if(b.closest("#rWho")){UI.who=b.dataset.p;UI.recN=12;renderRecs();return}
-  if(b.closest("#tWho")){UI.tWho=b.dataset.p;UI.tPage=0;UI.tSel=null;lsSet("totc.tWho",UI.tWho);renderTonight();return}
+  if(b.closest("#tWho")){UI.tWho=b.dataset.p;UI.tPage=0;UI.tSel=null;EVE.setWho(UI.tWho);renderTonight();renderMatches();return}
   if(b.id==="fBtn"){UI.fOpen=!UI.fOpen;renderTonight();return}
   if(b.closest("#tTime")){UI.tTime=+b.dataset.t;UI.tPage=0;UI.tSel=null;lsSet("totc.tTime",String(UI.tTime));renderTonight();return}
   if(b.dataset.mood){UI.tMood=b.dataset.mood;UI.tPage=0;UI.tSel=null;lsSet("totc.tMood",UI.tMood);renderTonight();return}
@@ -918,7 +937,7 @@ $("#tAll").addEventListener("change",e=>{UI.tAll=e.target.checked;UI.tPage=0;UI.
 $("#recMine").addEventListener("change",e=>{UI.recMine=e.target.checked;renderRecs();});
 $("#namesForm").addEventListener("submit",e=>{e.preventDefault();
   
-  const a=$("#inA").value.trim()||tx("Partner 1"),b=$("#inB").value.trim()||tx("Partner 2");S.names={a,b};const ok=lsSet("totc.nameA",a)&&lsSet("totc.nameB",b);renderAll();if(films())SAFilms.draw();showSave(ok?tx("Saved"):tx("Saving failed. Please try again."));
+  const a=$("#inA").value.trim()||tx("Partner 1"),b=$("#inB").value.trim()||tx("Partner 2");S.names={a,b};const ok=SOLO?$("#inA").value.trim()?lsSet("totc.nameA",a):(localStorage.removeItem("totc.nameA"),true):lsSet("totc.nameA",a)&&lsSet("totc.nameB",b);renderAll();if(films())SAFilms.draw();showSave(ok?tx("Saved"):tx("Saving failed. Please try again."));
 });
 let qt;$("#q").addEventListener("input",e=>{clearTimeout(qt);qt=setTimeout(()=>{UI.q=e.target.value;UI.rateN=30;renderRate();},150)});
 /* ---------- Ontdek: zoeken in heel Trakt ---------- */
@@ -960,8 +979,8 @@ async function runFind(q,mode){
 function findState(o){
   const k=o.known;
   if(k&&byId.get(o.id)){const a=S.r.a[o.id],b=S.r.b[o.id];const sc=p=>S.r[p][o.id]>=0?S.r[p][o.id]:(S.r[p][o.id]===-1?tx("didn't watch"):"–");
-    return '<span class="fstate seen">'+tx("Already watched")+' · '+esc(S.names.a)+' '+sc("a")+' · '+esc(S.names.b)+' '+sc("b")+'</span>';}
-  if(k){const R=getRec();const rows=diversify(R.rows.filter(r=>!S.skip.s.has(r.c.id)),"S");const i=rows.findIndex(r=>r.c.id===o.id);
+    return '<span class="fstate seen">'+tx("Already watched")+' · '+PP.map(p=>(SOLO?"":esc(S.names[p])+' ')+sc(p)).join(" · ")+'</span>';}
+  if(k){const R=getRec();const rows=diversify(R.rows.filter(r=>!S.skip[ALL].has(r.c.id)),KEYOF(ALL));const i=rows.findIndex(r=>r.c.id===o.id);
     return '<span class="fstate">'+(i>=0?tx("In your recommendations · #{n} together",{n:i+1}):tx("Already in the app"))+'</span>';}
   return "";
 }
@@ -971,7 +990,7 @@ function renderFind(){
   const L=$("#findList");if(!L)return;
   if(FINDQ===null){runFind("");return;}
   L.innerHTML=FINDRES.slice(0,FINDN).map(o=>{
-    const img=o.pp?'<img class="poster" src="https://'+esc(o.pp)+'" alt="" width="76" height="114" style="width:76px;height:114px" loading="lazy" decoding="async">':'<span class="noposter"></span>';
+    const img=o.pp?'<img class="poster" src="https://'+esc(o.pp)+'" alt="" width="76" height="114" style="width:76px;height:114px" loading="lazy" decoding="async">':noPoster(76,114);
     const meta=[o.y,o.n,o.ae?tx("{n} eps",{n:o.ae}):"",o.r?"Trakt ★ "+fmt1(o.r):""].filter(Boolean).join(" · ");
     const txt=NLTXT.get(o.id)||o.o;const yt=o.tr?o.tr.replace(/^http:/,"https:"):"https://www.youtube.com/results?search_query="+encodeURIComponent(o.t+" "+(o.y||"")+" trailer");
     return '<article class="rcard find">'+menuPoster(o,"",img)+'<div class="info"><h3>'+esc(o.t)+'</h3><div class="meta num">'+esc(meta)+'</div>'+
@@ -994,10 +1013,11 @@ function setTab(id){if(settingsOpen())openSettings(false);UI.tab=id;for(const t 
   lsSet("totc.tab",id);window.scrollTo({top:0});if(films()){SAFilms.tab(id);return}if(id==="find"&&FINDQ===null)runFind("");}
 /* shows or films: the same four tabs, each with its own screens (films/app.js) */
 function films(){return KIND==="films"&&!!window.SAFilms}
-function setKind(k){KIND=k==="films"&&window.SAFilms?"films":"series";lsSet("totc.kind",KIND);document.body.classList.toggle("films",films());
+function setKind(k){KIND=k==="films"&&window.SAFilms?"films":"series";lsSet("totc.kind",KIND);document.body.classList.toggle("films",films());if(!films()&&UI.tWho!==EVE.who()){renderTonight();renderMatches();}
   for(const b of document.querySelectorAll("#kind button"))b.setAttribute("aria-pressed",b.dataset.kind===KIND);
   if(!films()&&window.SAFilms)SAFilms.tab(null);renderHead();setTab(UI.tab);}
 window.SAWho=p=>who(p);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&!films()&&UI.tWho!==EVE.who()){renderTonight();renderMatches();}}); // the next day: the two of you again
 window.SAKind={get:()=>KIND,set:setKind};
 const startTab=(location.hash||"").slice(1);
 {const lt=lsGet("totc.tab","tonight");KIND=lsGet("totc.kind","series");if(TABS.includes(startTab))KIND="series";setKind(KIND);setTab(TABS.includes(startTab)?startTab:(TABS.includes(lt)?lt:"tonight"));}

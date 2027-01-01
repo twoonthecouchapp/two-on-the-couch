@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.." || exit 1
 O=/home/claude/outputs/TOTC-test-$2.apk; [ -e "$O" ] && { echo "bestaat al: $O, kies een andere naam"; exit 1; }
 G=android/app/build.gradle; S=android/app/src/main/res/values/strings.xml; cp $S /tmp/strings.bak
 back() { sed -i 's/twoonthecouch.test"/twoonthecouch"/' $G; cp /tmp/strings.bak $S; }; trap back EXIT
-sed -i 's/applicationId "io.github.twoonthecouch"/applicationId "io.github.twoonthecouch.test"/' $G; sed -i 's#\(name="\(app_name\|title_activity_main\)">\)[^<]*#\1TOTC test#' $S
+sed -i 's/applicationId "io.github.twoonthecouch"/applicationId "io.github.twoonthecouch.test"/' $G; sed -i 's#\(name="\(app_name\|title_activity_main\)">\)[^<]*#\1TOTC test#; s#\(name="title_me">\)[^<]*#\1TOTC me#' $S
 export ANDROID_HOME=/opt/sdk PATH=$PATH:/opt/gradle-8.14.3/bin
 TOTC_STORE=play TOTC_KEYSTORE_PROPS=/home/claude/totc-keys/keystore.properties QA_DATA=tests/qa_data.json python3 release.py "$1" >/tmp/rel.log 2>&1 || { tail -5 /tmp/rel.log | cut -c1-300; exit 1; }
 mv "dist/TwoOnTheCouch-$1.apk" "$O"

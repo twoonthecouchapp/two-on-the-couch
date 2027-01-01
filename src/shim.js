@@ -6,7 +6,7 @@
    - welcome flow and settings: Trakt, couch, names, notifications, language, look, data, about */
 import {initializeApp} from "firebase/app";
 import {initializeAuth, indexedDBLocalPersistence, signInAnonymously, onAuthStateChanged, connectAuthEmulator} from "firebase/auth";
-import {initializeFirestore, persistentLocalCache, connectFirestoreEmulator, getDoc, doc as fdoc, collection as fcol, onSnapshot as fsnap, setDoc, deleteDoc, getDocs, writeBatch, increment} from "firebase/firestore";
+import {initializeFirestore, persistentLocalCache, connectFirestoreEmulator, getDoc, doc as fdoc, collection as fcol, onSnapshot as fsnap, setDoc, deleteDoc, getDocs, getDocsFromServer, getDocFromServer, writeBatch, increment} from "firebase/firestore";
 import {Capacitor, CapacitorHttp, SystemBars, registerPlugin} from "@capacitor/core";
 import {LocalNotifications} from "@capacitor/local-notifications";
 import {App} from "@capacitor/app";
@@ -45,7 +45,8 @@ function seasonBadge() {
 const myIcons = icon => { const st = iconParts(icon)[0], b = BADGES.flatMap(x => x.icons).find(([k]) => k === st);
   if (b && !myBadges().some(x => x.icons.includes(b))) ls.set("totc.keepIcon", st);   // also after trying another icon
   const keep = ls.get("totc.keepIcon"), kept = keep && BADGES.flatMap(x => x.icons).find(([k]) => k === keep);
-  return kept && !myBadges().some(x => x.icons.includes(kept)) ? [...ICONS, kept] : ICONS; };
+  const l = I18N.solo ? [["me", "Me"], ...ICONS.filter(([k]) => k !== "standaard" || st === k)] : st === "me" ? [["me", "Me"], ...ICONS] : ICONS; // the icon with one dot takes the place of the classic one
+  return kept && !myBadges().some(x => x.icons.includes(kept)) ? [...l, kept] : l; };
 const DOTS = [["", "Pink & blue"], ["_bb", "Blue & blue"], ["_pp", "Pink & pink"]];   // the two of you, for the styles with coloured dots
 const DOT_STYLES = ["standaard", "licht", "zwart"];
 const iconParts = k => { const m = /^(.*?)(_bb|_pp)?$/.exec(k || "standaard"); return [m[1], m[2] || ""]; };
@@ -99,7 +100,7 @@ window.fetch = async (input, init) => {
 function localDb() {
   const KEY = "totc.db"; let all = ls.get(KEY) || {};
   const subs = new Set();
-  const save = () => { const ok = ls.set(KEY, all); for (const s of subs) s(); if (!ok) throw new Error("storage full"); }; // the caller then says that saving failed
+  const save = () => { const ok = ls.set(KEY, all); for (const s of subs) s(); rsvSoon(); if (!ok) throw new Error("storage full"); }; // the caller then says that saving failed
   const docsOf = c => Object.keys(all).filter(p => p.startsWith(c + "/") && p.split("/").length === c.split("/").length + 1)
     .map(p => ({id: p.split("/").pop(), data: () => all[p]}));
   const ref = path => ({path, id: path.split("/").pop(),
@@ -148,7 +149,7 @@ function fireDb(hid) {
     return {path, id: r.id,
       set: d => setDoc(r, d),
       merge: d => setDoc(r, d, {merge: true}),
-      delete: () => deleteDoc(r),
+      delete: () => { gone(hid, path); return deleteDoc(r); },
       onSnapshot: (fn, err) => fsnap(r, s => fn({exists: s.exists(), data: () => s.data()}), err)};
   };
   return {
@@ -157,7 +158,7 @@ function fireDb(hid) {
     collection: c => ({path: c,
       doc: id => ref(c + "/" + (id || fdoc(fcol(fs, base + c)).id)),
       // meta: also say when what came from this phone's copy has been confirmed by the server (cached: not yet)
-      onSnapshot: (fn, err, meta) => fsnap(fcol(fs, base + c), {includeMetadataChanges: !!meta}, s => fn({cached: !!(s.metadata && s.metadata.fromCache), docs: s.docs.map(d => ({id: d.id, data: () => d.data()}))}), err)}),
+      onSnapshot: (fn, err, meta) => fsnap(fcol(fs, base + c), {includeMetadataChanges: !!meta}, s => { keepMine(hid, c, s.docs); fn({cached: !!(s.metadata && s.metadata.fromCache), docs: s.docs.map(d => ({id: d.id, data: () => d.data()}))}); }, err)}),
     async bulk(rows) { for (let i = 0; i < rows.length; i += 400) { const b = writeBatch(fs); for (const [p, d] of rows.slice(i, i + 400)) b.set(fdoc(fs, base + p), d, {merge: true}); await b.commit(); } },
     async getAll(c) { const s = await getDocs(fcol(fs, base + c)); return s.docs.map(d => ({id: d.id, ...d.data(), key: d.id})); }, // key: where it is stored; a score has an id of its own (the show)
   };
@@ -168,6 +169,8 @@ async function waitAuth() {
 async function signedIn() { initFirebase(); let u = await waitAuth(); if (!u) u = (await signInAnonymously(fb.auth)).user; return u; }
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 function newCode() { const a = new Uint32Array(8); crypto.getRandomValues(a); return [...a].map(x => CODE_CHARS[x % CODE_CHARS.length]).join(""); }
+/* a code nobody has: couches and reserve codes share one list, and the server refuses to overwrite a code that exists. Fails when the server can't be reached */
+async function freeCode() { for (let i = 0; i < 5; i++) { const c = newCode(); if (!(await within(getDoc(fdoc(fb.fs, "codes/" + c)))).exists()) return c; } throw new Error("codes"); }
 const fmtCode = c => c ? c.slice(0, 4) + "-" + c.slice(4) : "";
 /* the server may never answer (no connection): don't wait forever */
 const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error("timeout")), ms || 20000); })]).finally(() => clearTimeout(t)); };
@@ -202,47 +205,78 @@ function enterCouch(hh, all) {
   if ((ls.get("totc.own") || "a") !== hh.seat) try { const a = localStorage.getItem("totc.nameA"), b = localStorage.getItem("totc.nameB");
     for (const [k, v] of [["totc.nameA", b], ["totc.nameB", a]]) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {}
   const keep = {...all}; for (const k of Object.keys(keep)) if (/^(ticks|watch)\//.test(k)) delete keep[k]; // now in the couch: a copy here would be sent again after leaving
-  ls.set("totc.db", keep); ls.set("totc.own", hh.seat); ls.set("totc.moved", {hid: hh.hid, at: Date.now()});
-  ls.set("totc.hh", hh); setSeat(hh.seat); ls.set("totc.invite", null);
+  ls.set("totc.db", keep); ls.set("totc.own", hh.seat); ls.set("totc.moved", {hid: hh.hid, at: Date.now(), seat: hh.seat});
+  ls.set("totc.hh", hh); setSeat(hh.seat); ls.set("totc.invite", null); ls.set("totc.solo", null); // on a couch you are never alone
   DB = null; // read and write the shared couch, not this phone's local storage
 }
+/* ---------- Me on the Couch: watching alone (1.5) ----------
+   totc.solo = true: the app shows and uses only you. You are always person a then, so everything else can stay as it is.
+   What this phone holds of a second person is hidden, never deleted; it only goes when you had left a couch and start again as two. */
+function goSolo() {
+  if (ls.get("totc.hh")) return false;
+  const me = ls.get("totc.own") || (ls.get("totc.moved") ? "a" : localStorage.getItem("totc.me") === "b" && !Object.keys(ls.get("totc.db") || {}).some(k => /ratings\/a_/.test(k)) ? "b" : "a");
+  if (me === "b") {
+    if (ls.get("totc.db") && !ls.set("totc.db", swapLetters(ls.get("totc.db")))) return false;
+    const a = localStorage.getItem("totc.nameA"), b = localStorage.getItem("totc.nameB");
+    for (const [k, v] of [["totc.nameA", b], ["totc.nameB", a]]) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+  }
+  ls.set("totc.own", "a"); setSeat("a"); return ls.set("totc.solo", true);
+}
+function endSolo() {
+  if (ls.get("totc.left") && ls.get("totc.db")) ls.set("totc.db", withoutFormer(ls.get("totc.db"), "b"));
+  forgetFormer("b"); ls.set("totc.solo", null);
+  const f = ls.get("totc.f.set"); if (f) ls.set("totc.f.set", {...f, tWho: "s", rWho: "s"});
+  ls.set("totc.eve", null);
+}
+const modeHtml = solo => `<div class="modepick" role="group" aria-label="${esc(tx("How do you watch?"))}">
+  <button type="button" data-mode="two" aria-pressed="${solo === false}"><b>${esc(tx("Together"))}</b><span class="small muted">${esc(tx("Pick together and see what suits you both."))}</span></button>
+  <button type="button" data-mode="me" aria-pressed="${solo === true}"><b>${esc(tx("On my own"))}</b><span class="small muted">${esc(tx("Picks, scores and tips just for you. The app is then called Me on the Couch."))}</span></button></div>`;
 /* create a household; this phone becomes seat a */
 async function createHousehold() {
-  const u = await within(signedIn()); const code = newCode();
-  await within(getDoc(fdoc(fb.fs, "codes/" + code))); // can the server be reached?
-  const hid = fdoc(fcol(fb.fs, "households")).id, all = localFor("a");
+  const u = await within(signedIn()), code = await freeCode();
+  const hid = fdoc(fcol(fb.fs, "households")).id, all = withoutFormer(localFor("a"), "b");
   await within(setDoc(fdoc(fb.fs, "households/" + hid), {code, created: Date.now()}));
   await within(setDoc(fdoc(fb.fs, `households/${hid}/joins/${u.uid}`), {code, seat: "a", at: Date.now()}));
+  await within(setDoc(fdoc(fb.fs, `households/${hid}/meta/one`), {at: Date.now()})); // from 1.5 on every second phone leaves meta/two, so without it there never was one
   await copyToCouch(hid, Object.entries(all));
   await within(setDoc(fdoc(fb.fs, "codes/" + code), {hid})); // last: nobody can join a half-filled couch
-  enterCouch({hid, code, seat: "a"}, all); ls.set("totc.keepCode", code); // remind them to keep the code outside the app, until it's shared or copied
+  enterCouch({hid, code, seat: "a"}, all); forgetFormer("b"); ls.set("totc.keepCode", code); // remind them to keep the code outside the app, until it's shared or copied
+  rsvStop(); // the couch keeps your scores now
   return code;
 }
 /* join with the partner's code; this phone takes the free seat (usually b).
    want = "a" or "b" when the couch already has two phones and this one takes over a seat (e.g. after reinstalling) */
-async function joinHousehold(raw, want) {
+async function joinHousehold(raw, want, back) {
   const code = cleanCode(raw);
   if (code.length !== 8) throw new Error(tx("The code has 8 characters, like ABCD-2345."));
   const u = await within(signedIn());
   const c = await within(getDoc(fdoc(fb.fs, "codes/" + code)));
   if (!c.exists()) throw new Error(tx("No couch found with that code. Check it and try again."));
-  const hid = c.data().hid;
-  const join = fdoc(fb.fs, `households/${hid}/joins/${u.uid}`);
-  const first = want || "b";
-  const sit = seat => within(setDoc(join, {code, seat, at: Date.now()}));
+  const hid = c.data().hid, base = `households/${hid}`, join = fdoc(fb.fs, `${base}/joins/${u.uid}`), first = want || "b";
+  const sit = seat => within(setDoc(join, {code, seat, at: Date.now()})), up = () => within(deleteDoc(join)).catch(() => {});
   await sit(first).catch(async e => { if (!e || e.code !== "permission-denied") throw e; await within(deleteDoc(join)); await sit(first); }); // still a member after an earlier try that broke off
+  // now a member: see what is there
+  const meta = Object.fromEntries((await within(getDocs(fcol(fb.fs, base + "/meta")))).docs.map(d => [d.id, d.data() || {}]));
+  if (meta.reserve) { await up(); throw Object.assign(new Error("reserve"), {code: "reserve"}); } // someone's reserve code without the ME: not a couch
+  const flip = !!(meta.couch || {}).flip, eff = p => flip ? swapP(p) : p; // the phones may have been switched since the couch started (see "whose phone"): the seat in joins stays, what it means turns round
   let seat = first;
-  if (!want) { // now a member: see which seats the other phones have
-    const others = (await within(getDocs(fcol(fb.fs, `households/${hid}/joins`)))).docs.filter(d => d.id !== u.uid).map(d => d.data().seat);
-    const free = ["b", "a"].filter(x => !others.includes(x));
-    if (!free.length) { await within(deleteDoc(join)).catch(() => {}); const e = new Error(tx("This couch already has two phones. Are you taking over a seat, for example after reinstalling?")); e.code = "full"; e.couchCode = code; throw e; }
-    seat = free[0];
+  if (!want) {
+    const others = (await within(getDocs(fcol(fb.fs, base + "/joins")))).docs.filter(d => d.id !== u.uid).map(d => d.data().seat), free = ["b", "a"].filter(x => !others.includes(x));
+    const was = [ls.get("totc.left"), ls.get("totc.moved")].find(x => x && x.hid === hid && x.seat); // this phone was here before
+    // never guess whose scores these are: with the wrong seat your partner's scores would become yours (independent test, 28-12-2026)
+    const ask = async (m, fresh) => { await up(); throw Object.assign(new Error(m), {code: "full", couchCode: code, fresh}); };
+    const used = async p => { for (const x of ["ratings", "film_ratings"]) if ((await within(getDocs(fcol(fb.fs, `${base}/${x}`)))).docs.some(d => d.id.startsWith(p + "_"))) return true; return false; };
+    if (was && !others.includes(eff(was.seat))) seat = eff(was.seat);
+    else if (!free.length) await ask(tx("This couch already has two phones. Are you taking over a seat, for example after reinstalling?"));
+    else if (back || was || !others.length || (invited() !== code && await used(eff(free[0])))) await ask(tx("Who are you on this couch? That decides which scores are yours."), !back && others.length > 0);
+    else seat = free[0];
     if (seat !== first) { await within(deleteDoc(join)); await sit(seat); }
   }
-  // the phones may have been switched since the couch started (see "whose phone")
-  const flip = !!((await within(getDoc(fdoc(fb.fs, `households/${hid}/meta/couch`)))).data() || {}).flip; if (flip) seat = swapP(seat);
-  const all = localFor(seat); await copyToCouch(hid, await joinRows(hid, seat, all));
-  enterCouch({hid, code, seat, flip}, all);
+  if (seat === "b") await within(setDoc(fdoc(fb.fs, base + "/meta/two"), {at: Date.now()})); // stays, also after this phone leaves: there are two people's scores here
+  seat = eff(seat);
+  const gone = (ls.get("totc.left") || {}).hid === hid, all = gone ? localFor(seat) : withoutFormer(localFor(seat), swapP(seat)); await copyToCouch(hid, await joinRows(hid, seat, all));
+  enterCouch({hid, code, seat, flip}, all); if (gone) ls.set("totc.left", null); else forgetFormer(swapP(seat));
+  rsvStop(); // the couch keeps your scores now
 }
 /* what comes along when joining: your own scores, hidden shows and swipes (the newest wins), and check-offs. What you filled in here for your partner
    stays behind: they have their own. After leaving and coming back to the same couch, only what is new since then. */
@@ -265,17 +299,165 @@ async function joinRows(hid, seat, all) {
   }
   return rows;
 }
-/* on this phone right away; the server hears it now, or later when there is no connection */
-async function leaveHousehold() {
-  const hh = ls.get("totc.hh"); if (!hh) return;
-  ls.set("totc.hh", null); ls.set("totc.snap", null); ls.set("totc.f.snap", null); DB = null;
-  try { await within((async () => { const u = await signedIn(); const b = `households/${hh.hid}`;
-    const d = [...["seen_", "can_"].map(x => deleteDoc(fdoc(fb.fs, `${b}/meta/${x}${hh.seat}`)).catch(() => {})), deleteDoc(fdoc(fb.fs, `${b}/joins/${u.uid}`))]; await Promise.all(d); })(), 5000); } catch (e) { console.warn(e); }
+/* ---------- what is yours on the couch ----------
+   Your own scores, hidden titles and seen films stay yours: they come along when you leave, and when the couch is deleted (1.5).
+   totc.mine {hid, seat, all, d} is a copy of them on this phone, kept up to date while the couch is in use. Only you remove something from it:
+   a couch that is being deleted looks like everything vanishing, and by then it is too late to ask the server.
+   totc.left {hid, at, name}: when you left the last couch, and what your partner was called. Nothing of theirs from before that goes into a new couch. */
+const MINE = ["ratings", "skips", "paused", "film_ratings", "film_skips", "film_ticks", "film_watch"];
+const PERSONAL = /^(?:film_)?(?:ratings|skips)$|^film_ticks$/; // the rest is shared: paused shows and the film watchlist
+/* the part of a stored item that belongs to one seat, or null. everything = you were the only phone: then the partner's scores were filled in here too */
+function partOf(c, id, d, seat, everything) {
+  if (!d || typeof d !== "object") return null;
+  if (everything) return d;
+  if (/ratings$|skips$/.test(c)) return id.startsWith(seat + "_") || (c === "skips" && id.startsWith("s_")) ? d : null;
+  if (c === "film_ticks") { if (!d[seat]) return null; const x = {...d}; delete x[swapP(seat)]; return x; }
+  return d;
+}
+const split = k => { const i = k.indexOf("/"); return [k.slice(0, i), k.slice(i + 1)]; };
+const isScore = (k, d) => /^(film_)?ratings\//.test(k) && d && d.s >= 0;
+let MEM = null, memT = null;
+function mineCopy() {
+  const hh = ls.get("totc.hh"); if (!hh) return null;
+  if (!MEM) MEM = ls.get("totc.mine");
+  if (!MEM || !MEM.d || MEM.hid !== hh.hid || MEM.seat !== hh.seat) MEM = {hid: hh.hid, seat: hh.seat, all: false, d: {}};
+  return MEM;
+}
+const saveMine = () => { clearTimeout(memT); memT = null; if (MEM && ls.get("totc.hh")) ls.set("totc.mine", MEM); };
+const mineSoon = () => { if (!memT) memT = setTimeout(saveMine, 1200); };
+addEventListener("pagehide", () => { if (memT) saveMine(); });
+function keepMine(hid, c, docs) {
+  if (!MINE.includes(c)) return;
+  try {
+    const m = mineCopy(); if (!m || m.hid !== hid) return;
+    const had = Object.keys(m.d).filter(k => k.startsWith(c + "/")); let n = 0;
+    if (!docs.length && had.length > 1) return; // all at once: the couch is being deleted
+    const now = new Set();
+    for (const x of docs) { const k = c + "/" + x.id, d = partOf(c, x.id, x.data(), m.seat); now.add(k);
+      if (d) { if (JSON.stringify(m.d[k]) !== JSON.stringify(d)) { m.d[k] = d; n++; } } else if (k in m.d) { delete m.d[k]; n++; } }
+    if (!PERSONAL.test(c)) for (const k of had) if (!now.has(k)) { delete m.d[k]; n++; }
+    if (n) mineSoon();
+  } catch (e) { console.warn("mine", e); }
+}
+function gone(hid, path) { const m = mineCopy(); if (m && m.hid === hid && path in m.d) { delete m.d[path]; mineSoon(); } }
+/* films are only followed once someone opens them: fetch everything once, so the copy is complete */
+async function fillMine() {
+  const hh = ls.get("totc.hh"), m = mineCopy(); if (!hh || !m || m.all) return;
+  try {
+    await signedIn(); const l = await within(Promise.all(MINE.map(c => getDocsFromServer(fcol(fb.fs, `households/${hh.hid}/${c}`)))), 30000);
+    if (mineCopy() !== m) return;
+    MINE.forEach((c, i) => keepMine(hh.hid, c, l[i].docs)); m.all = true; saveMine();
+  } catch (e) { console.warn("mine", e); }
+}
+const nScores = d => Object.entries(d || {}).filter(([k, x]) => isScore(k, x)).length;
+/* put what is yours in this phone's own storage. sure = it came straight from a couch that is whole: then it replaces the copy from before the couch.
+   Otherwise nothing is taken away and the newest wins. Checked by reading it back; throws when the phone has no room. Returns the number of scores */
+function toPhone(rows, seat, sure, everything) {
+  const all = {...localFor(seat)};
+  if (sure) for (const [k, d] of Object.entries(all)) { const [c, id] = split(k);
+    if (!MINE.includes(c) || k in rows || !partOf(c, id, d, seat, everything)) continue;
+    if (c === "film_ticks" && !everything && d[swapP(seat)]) { const x = {...d}; delete x[seat]; all[k] = x; } else delete all[k]; }
+  for (const [k, d] of Object.entries(rows)) { const o = all[k];
+    if (o && !sure && isFinite(o.at) && (o.at || 0) > (d.at || 0)) continue;
+    all[k] = k.startsWith("film_ticks/") ? {...(o || {}), ...d} : d; }
+  const ok = ls.set("totc.db", all) && ls.set("totc.own", seat), back = ls.get("totc.db") || {};
+  if (!ok || Object.keys(rows).some(k => !(k in back))) throw Object.assign(new Error(tx("Your scores don't fit on this phone: the storage is full. Nothing has changed.")), {stop: true});
+  setSeat(seat); return nScores(rows);
+}
+/* what is yours, straight from the server */
+async function freshMine(hh, del) {
+  const u = await signedIn(), base = `households/${hh.hid}`, at = p => fdoc(fb.fs, base + "/" + p);
+  const [joins, meta, code, ...l] = await Promise.all([getDocsFromServer(fcol(fb.fs, base + "/joins")), getDocsFromServer(fcol(fb.fs, base + "/meta")),
+    getDocFromServer(fdoc(fb.fs, "codes/" + hh.code)), ...MINE.map(c => getDocsFromServer(fcol(fb.fs, `${base}/${c}`)))]);
+  const m = Object.fromEntries(meta.docs.map(d => [d.id, d.data() || {}])), flip = m.couch ? !!m.couch.flip : !!hh.flip, o = swapP(hh.seat); // no meta/couch: half deleted, or never switched
+  if (flip !== !!hh.flip) throw Object.assign(new Error(tx("The phones were just switched. Close the settings, wait a moment and try again.")), {stop: true});
+  const others = joins.docs.filter(d => d.id !== u.uid).length;
+  // was there ever a second person's phone? Certain only for couches started with 1.5 (meta/one). In doubt: only what is yours comes along,
+  // and when the couch is deleted everything, so nothing is lost; it then counts as a former partner's (totc.left)
+  const one = !joins.docs.some(d => (d.data() || {}).seat === "b") && !m.two && !["can_", "seen_", "films_"].some(x => m[x + o]) && ls.get("totc.two") !== hh.hid, alone = one && !!m.one, all = alone || (one && !!del);
+  let theirs = 0;
+  const rows = {}; MINE.forEach((c, i) => { for (const d of l[i].docs) { if (/ratings$/.test(c) && d.id.startsWith(o + "_") && (d.data() || {}).s >= 0) theirs++; const x = partOf(c, d.id, d.data(), hh.seat, all); if (x) rows[c + "/" + d.id] = x; } });
+  return {rows, alone, all, theirs, sure: code.exists() && (code.data() || {}).hid === hh.hid && ls.get("totc.wiping") !== hh.hid, // a couch that is half deleted can miss things
+    doubt: flip && others > 0 && !m["can_" + o]}; // a phone with an old version doesn't know about the switch and may write under your letter
+}
+/* the copy on this phone, for when the couch can't be reached or is gone. Just updated? Then what was kept to show at the start */
+function savedMine(hh) {
+  const m = mineCopy(), d = {};
+  if (!m.all) { const s = ls.get("totc.snap"), f = ls.get("totc.f.snap"); let x = s; if (typeof x === "string") try { x = JSON.parse(x); } catch (e) { x = null; }
+    const add = (c, l) => { for (const [id, v] of l || []) { const y = partOf(c, String(id), v, hh.seat); if (y) d[c + "/" + id] = y; } };
+    if (x && x.hid === hh.hid && x.d) for (const c of ["ratings", "skips", "paused"]) add(c, x.d[c]);
+    if (f && f.hid === hh.hid && f.c) for (const c of ["ratings", "skips", "ticks", "watch"]) add("film_" + c, f.c[c]); }
+  return {rows: {...d, ...m.d}, all: m.all};
+}
+function forgetCouch(hh, alone) {
+  const o = swapP(hh.seat); let name = null; try { name = localStorage.getItem(o === "a" ? "totc.nameA" : "totc.nameB"); } catch (e) {}
+  clearTimeout(memT); memT = null; MEM = null;
+  for (const k of ["totc.hh", "totc.snap", "totc.f.snap", "totc.mine", "totc.pseen", "totc.wiping", "totc.two", "totc.keepCode"]) ls.set(k, null);
+  ls.set("totc.sep", false); ls.set("totc.seenAt", 0); if (!alone) ls.set("totc.left", {hid: hh.hid, at: Date.now(), name, seat: hh.seat}); DB = null;
+}
+/* a new couch: scores that were filled in here for a former partner stay out of it, and so does their name */
+function withoutFormer(all, o) {
+  const l = ls.get("totc.left"); if (!l) return all; const out = {}, me = swapP(o);
+  for (const [k, d] of Object.entries(all)) { const [c, id] = split(k);
+    if (d && !((d.at || 0) > l.at)) {
+      if (/^(film_)?(ratings|skips|swipe)$/.test(c) && id.startsWith(o + "_")) continue;
+      if (c === "film_ticks" && d[o]) { if (!d[me]) continue; const x = {...d}; delete x[o]; out[k] = x; continue; } }
+    out[k] = d; }
+  return out;
+}
+function forgetFormer(o) { const l = ls.get("totc.left"); if (!l) return; const k = o === "a" ? "totc.nameA" : "totc.nameB";
+  try { if (l.name && localStorage.getItem(k) === l.name) localStorage.removeItem(k); } catch (e) {} ls.set("totc.left", null); }
+/* tell the server that this phone left; without a connection again at the next start */
+async function goodbye() {
+  const g = ls.get("totc.bye"), hh = ls.get("totc.hh"); if (!g) return;
+  if (hh && hh.hid === g.hid) { ls.set("totc.bye", null); return; }
+  const u = await signedIn(), b = `households/${g.hid}`;
+  await Promise.all([...["seen_", "can_", "films_"].map(x => deleteDoc(fdoc(fb.fs, `${b}/meta/${x}${g.seat}`)).catch(() => {})), deleteDoc(fdoc(fb.fs, `${b}/joins/${u.uid}`))]);
+  ls.set("totc.bye", null);
+}
+/* leave: first everything that is yours safely on this phone, then (only if asked) your scores off the couch, and only then goodbye.
+   wipe = also remove your own scores from the couch; never without a connection or when it isn't certain whose they are. Returns the number of scores that came along */
+let closing = false; // busy leaving or deleting: what changes on the couch now is our own doing
+async function leaveHousehold(wipe) { try { return await leaveNow(wipe); } finally { closing = false; } }
+async function leaveNow(wipe) {
+  const hh = ls.get("totc.hh"); if (!hh) return 0;
+  await watchQueues(); // a check-off that stays behind on the couch could be sent by the wrong phone, or never
+  if (navigator.onLine !== false && (await E.linked()) && TK.some(t => t.status === "wacht" && (t.by || hh.seat) === hh.seat && !mineDone(t) && Date.now() - (t.at || 0) < 6e5)) { runSync(); throw new Error(tx("A check-off is still on its way to Trakt. Try again in a minute.")); }
+  let got = null, n = 0; closing = true;
+  try { got = await within(freshMine(hh), wipe ? 20000 : 6000); } catch (e) { if (e.stop || wipe) throw e; console.warn(e); }
+  if (got) {
+    if (wipe && got.doubt) throw new Error(tx("The other phone still has an old version of the app, so it isn't certain which scores are yours. Update it first, or leave without removing your scores."));
+    n = toPhone(got.rows, hh.seat, got.sure, got.alone);
+    if (wipe) try {
+      ls.set("totc.wiping", hh.hid); // broken off halfway? Then the next try must not take the couch for complete
+      // scores, hidden titles and choices of your own; of a film you both saw only your half
+      const at = `households/${hh.hid}/`, o = swapP(hh.seat), l = Object.keys(got.rows).filter(k => /^(film_)?(ratings|skips)\//.test(k) && split(k)[1].startsWith(hh.seat + "_")).map(k => [k]);
+      for (const c of ["swipe", "film_swipe"]) for (const d of (await within(getDocsFromServer(fcol(fb.fs, at + c)))).docs) if (d.id.startsWith(hh.seat + "_")) l.push([c + "/" + d.id]);
+      for (const d of (await within(getDocsFromServer(fcol(fb.fs, at + "film_ticks")))).docs) { const x = {...d.data()}; if (!x[hh.seat]) continue; delete x[hh.seat]; l.push(["film_ticks/" + d.id, x[o] ? x : null]); }
+      for (let i = 0; i < l.length; i += 400) { const b = writeBatch(fb.fs); l.slice(i, i + 400).forEach(([k, x]) => x ? b.set(fdoc(fb.fs, at + k), x) : b.delete(fdoc(fb.fs, at + k))); await within(b.commit(), 30000); }
+    } catch (e) { console.warn(e); throw Object.assign(new Error(tx("All your scores are safe on this phone, but removing them from the couch isn't finished. Try again when you have a good connection.")), {stop: true}); }
+  } else {
+    const m = savedMine(hh); if (!m.all) throw new Error(tx("No connection. Part of your scores is still only on the couch: try again when you're online."));
+    n = toPhone(m.rows, hh.seat, false);
+  }
+  ls.set("totc.moved", wipe ? null : {hid: hh.hid, at: Date.now(), seat: hh.seat}); ls.set("totc.bye", {hid: hh.hid, seat: hh.seat});
+  forgetCouch(hh, got && got.alone);
+  try { await within(goodbye(), got ? 5000 : 1000); } catch (e) { console.warn(e); }
+  return n;
 }
 /* remove the whole couch from the server, for both phones: all data, the invite code, the couch and its members */
-async function dissolveHousehold() {
+async function dissolveHousehold() { closing = true; try { return await dissolveNow(); } finally { closing = false; } }
+async function dissolveNow() {
   const hh = ls.get("totc.hh"); if (!hh) return;
-  const u = await within(signedIn()); const base = "households/" + hh.hid, codeRef = fdoc(fb.fs, "codes/" + hh.code);
+  const u = await within(signedIn()); const got = await within(freshMine(hh, true)); // your own scores stay with you
+  if (!nScores(got.rows) && got.theirs && got.sure && DOUBT !== hh.hid) { DOUBT = hh.hid; throw Object.assign(new Error(tx("All scores on this couch are {name}'s. Is that you? Then first tap your name at This phone belongs to. Otherwise tap Delete couch again.", {name: nameOf(swapP(hh.seat))})), {stop: true}); }
+  const n = toPhone({...(got.sure ? {} : savedMine(hh).rows), ...got.rows}, hh.seat, got.sure, got.all);
+  await wipeHouse(u, hh.hid, hh.code);
+  forgetCouch(hh, got.alone); return n;
+}
+let DOUBT = null;
+async function wipeHouse(u, hid, code) {
+  const base = "households/" + hid, codeRef = fdoc(fb.fs, "codes/" + code);
   if ((await within(getDoc(codeRef))).exists()) await within(deleteDoc(codeRef)); // already gone after a try that broke off. First, so nothing is half deleted if the server doesn't allow it; nobody can join after this
   for (const c of ["ratings", "ticks", "watch", "skips", "paused", "swipe", "film_ratings", "film_ticks", "film_watch", "film_skips", "film_swipe", "meta"]) {
     const docs = (await within(getDocs(fcol(fb.fs, base + "/" + c)))).docs;
@@ -286,7 +468,167 @@ async function dissolveHousehold() {
   joins.filter(d => d.id !== u.uid).forEach(d => b.delete(d.ref));
   b.delete(fdoc(fb.fs, base)); b.delete(fdoc(fb.fs, `${base}/joins/${u.uid}`));
   await within(b.commit());
-  ls.set("totc.hh", null); ls.set("totc.snap", null); ls.set("totc.f.snap", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); DB = null;
+}
+/* ---------- reserve code: a copy of your scores for who has no couch (1.5) ----------
+   Only when you ask for it. On the server it is a couch with one phone, marked with meta/reserve; the code is shown as ME-ABCD-2345.
+   Reserve codes and couch codes come from one list (codes/): the server never lets a code be used twice, and the ME makes them look different.
+   totc.rsv {hid, code, at, off}: off = the code is used on another phone now. totc.rsvSent = what the server has, as {path: fingerprint}.
+   totc.rsvGone = copies that still have to be deleted (no connection at the time) */
+const fmtMe = c => "ME-" + fmtCode(c);
+function readCode(raw) {
+  const c = cleanCode(raw); if (c.length === 10 && c.startsWith("ME")) return {me: true, code: c.slice(2)};
+  if (c.length === 8) return {me: false, code: c};
+  throw new Error(tx("That code isn't complete. A reserve code looks like ME-ABCD-2345, a couch code like ABCD-2345."));
+}
+const print = d => { const s = JSON.stringify(d); let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + s.length.toString(36); };
+const rsvOk = () => !!firebaseConfig() && !DEMO() && !ls.get("totc.hh");
+function rsvRows() { const o = {}; for (const [k, d] of Object.entries(localFor("a"))) { const [c, id] = split(k); if (!MINE.includes(c)) continue; const x = partOf(c, id, d, "a"); if (x) o[k] = x; } return o; }
+const prints = rows => Object.fromEntries(Object.entries(rows).map(([k, d]) => [k, print(d)]));
+let making = null;
+async function rsvMake() {
+  if (!rsvOk() || ls.get("totc.rsv")) return;
+  const u = await within(signedIn()), code = await freeCode(), hid = fdoc(fcol(fb.fs, "households")).id, base = "households/" + hid, rows = rsvRows();
+  making = hid; rsvLater(hid, code); // noted before the first write: closed halfway, the next start cleans up
+  try {
+    await within(setDoc(fdoc(fb.fs, base), {code, created: Date.now()}));
+    await within(setDoc(fdoc(fb.fs, `${base}/joins/${u.uid}`), {code, seat: "a", at: Date.now()}));
+    await within(setDoc(fdoc(fb.fs, base + "/meta/reserve"), {at: Date.now()}));
+    await copyToCouch(hid, Object.entries(rows));
+    await within(setDoc(fdoc(fb.fs, "codes/" + code), {hid}));
+    ls.set("totc.rsvSent", prints(rows)); ls.set("totc.rsv", {hid, code, at: Date.now()}); rsvKeep(hid);
+  } finally { making = null; }
+}
+const rsvKeep = hid => { const l = (ls.get("totc.rsvGone") || []).filter(x => x.hid !== hid); ls.set("totc.rsvGone", l.length ? l : null); }; // don't delete this one
+let rsvT = null, rsvBusy = null, rsvMore = false;
+const rsvSoon = () => { if (rsvT || !ls.get("totc.rsv")) return; rsvT = setTimeout(() => { rsvT = null; rsvSync(); }, 4000); };
+const rsvSync = () => { if (rsvBusy) { rsvMore = true; return rsvBusy; } // something changed while busy: once more afterwards
+  return rsvBusy = rsvPush().finally(() => { rsvBusy = null; if (rsvMore) { rsvMore = false; rsvSoon(); } }); };
+/* one phone per code: the others lose their seat, now or at the next update */
+async function rsvAlone(hid) {
+  const u = await within(signedIn()), j = await within(getDocs(fcol(fb.fs, `households/${hid}/joins`)), 8000); await within(Promise.all(j.docs.filter(d => d.id !== u.uid).map(d => deleteDoc(d.ref))));
+  const r = ls.get("totc.rsv"); if (r && r.hid === hid && r.kick) { const x = {...r}; delete x.kick; ls.set("totc.rsv", x); }
+}
+async function rsvPush() {
+  const r = ls.get("totc.rsv"); if (!r || r.off || !rsvOk() || navigator.onLine === false) return;
+  if (r.kick) await rsvAlone(r.hid).catch(e => console.warn("reserve", e));
+  const rows = rsvRows(), now = prints(rows), sent = ls.get("totc.rsvSent") || {}, put = Object.keys(now).filter(k => now[k] !== sent[k]), del = Object.keys(now).length ? Object.keys(sent).filter(k => !(k in now)) : []; // nothing here at all: something is wrong on this phone, keep the copy
+  if (!put.length && !del.length) return;
+  try {
+    await within(signedIn()); await copyToCouch(r.hid, put.map(k => [k, rows[k]]));
+    for (let i = 0; i < del.length; i += 400) { const b = writeBatch(fb.fs); del.slice(i, i + 400).forEach(k => b.delete(fdoc(fb.fs, `households/${r.hid}/${k}`))); await within(b.commit(), 30000); }
+    const c = ls.get("totc.rsv"); if (!c || c.hid !== r.hid) return; // turned off meanwhile
+    ls.set("totc.rsvSent", now); ls.set("totc.rsv", {...c, at: Date.now()}); const w = document.getElementById("rsWhen"); if (w) w.textContent = rsvWhat();
+  } catch (e) {
+    if (e && e.code === "permission-denied") { const c = ls.get("totc.rsv"); if (c && c.hid === r.hid) { ls.set("totc.rsv", {...c, off: true}); renderAppSettings(); toastApp(tx("Your reserve code is now used on another phone. Scores from this phone are no longer added to it.")); } }
+    else console.warn("reserve", e);
+  }
+}
+/* get everything back with the code. From then on the copy belongs to this phone; the old one stops adding to it */
+async function rsvBack(code, mix) {
+  if (!rsvOk()) throw new Error(tx("You're on a couch: your couch code is your reserve code."));
+  const none = () => new Error(tx("Nothing found with that code. Check it and try again."));
+  const u = await within(signedIn()), c = await within(getDoc(fdoc(fb.fs, "codes/" + code))); if (!c.exists()) throw none();
+  const hid = c.data().hid, base = "households/" + hid, join = fdoc(fb.fs, `${base}/joins/${u.uid}`), sit = () => within(setDoc(join, {code, seat: "a", at: Date.now()}));
+  await sit().catch(async e => { if (!e || e.code !== "permission-denied") throw e; await within(deleteDoc(join)); await sit(); });
+  if (!(await within(getDocFromServer(fdoc(fb.fs, base + "/meta/reserve")))).exists()) { await within(deleteDoc(join)).catch(() => {}); throw none(); } // a couch: that code has no ME
+  const l = await within(Promise.all(MINE.map(x => getDocsFromServer(fcol(fb.fs, `${base}/${x}`)))), 30000), rows = {};
+  MINE.forEach((x, i) => { for (const d of l[i].docs) { const y = partOf(x, d.id, d.data(), "a"); if (y) rows[x + "/" + d.id] = y; } });
+  if (!mix && (ls.get("totc.rsv") || {}).hid !== hid) { const n = Object.entries(rsvRows()).filter(([k, d]) => isScore(k, d) && !(k in rows)).length; // maybe someone else's phone: don't mix without asking
+    if (n) { await within(deleteDoc(join)).catch(() => {}); throw Object.assign(new Error(tx(n === 1 ? "There is already 1 other score on this phone. Is it yours too?" : "There are already {n} other scores on this phone. Are they yours too?", {n})), {code: "mix"}); } }
+  if (!goSolo()) throw new Error(tx("Saving failed. Please try again."));
+  const n = toPhone(rows, "a", false); DB = null; // checked by reading it back
+  const old = ls.get("totc.rsv"); if (old && old.hid !== hid && !old.off) rsvLater(old.hid, old.code);
+  ls.set("totc.rsvSent", prints(rows)); ls.set("totc.rsv", {hid, code, at: Date.now(), kick: 1}); rsvKeep(hid);
+  try { await rsvAlone(hid); } catch (e) { console.warn("reserve", e); }
+  return n;
+}
+function rsvLater(hid, code) { ls.set("totc.rsvGone", [...(ls.get("totc.rsvGone") || []).filter(x => x.hid !== hid), {hid, code}]); }
+/* turning it off: off this phone at once, off the server now or at the next start with a connection */
+function rsvStop() { const r = ls.get("totc.rsv"); if (!r) return; if (!r.off) rsvLater(r.hid, r.code); ls.set("totc.rsv", null); ls.set("totc.rsvSent", null); }
+async function rsvClean() {
+  for (const g of ls.get("totc.rsvGone") || []) {
+    if (g.hid === making || g.hid === (ls.get("totc.rsv") || {}).hid || !(ls.get("totc.rsvGone") || []).some(x => x.hid === g.hid)) continue;
+    try { const u = await within(signedIn()); await wipeHouse(u, g.hid, g.code); } catch (e) { if (!e || e.code !== "permission-denied") { console.warn("reserve", e); continue; } } // not ours (any more), or never made
+    rsvKeep(g.hid);
+  }
+}
+/* one box for both codes: a reserve code brings your scores back, a couch code puts you back on the couch */
+async function useCode(raw, o = {}) { // want: the seat, back: it was yours already, mix: the scores on this phone are yours too
+  const {me, code} = readCode(raw); if (me) return {me: true, n: await rsvBack(code, o.mix)};
+  try { await joinHousehold(code, o.want, o.back); return {me: false}; } catch (e) { if (e.code !== "reserve") throw e; return {me: true, n: await rsvBack(code, o.mix)}; }
+}
+/* alone: offer the icon with one dot, and the name Me on the Couch under it; back to two: the other way round. Always a question, because on some phones
+   the icon then moves. Only for who has the classic icon: an icon you picked yourself stays. Asked once each way */
+async function askIcon() {
+  if (!NATIVE || DEMO() || ls.get("totc.tour") || document.querySelector("#iconBar,#modeBar,#rsvBar,#newBar,#updBar,#welcome,#tour")) return; // one bar at a time: then at the next start
+  let icon; try { icon = (await SaIcon.get()).icon; } catch (e) { return; }
+  const me = I18N.solo, no = ls.get("totc.iconNo") || []; if (icon !== (me ? "standaard" : "me") || no.includes(me ? "me" : "two")) return;
+  const bar = document.createElement("div"); bar.id = "iconBar"; bar.className = "updbar";
+  bar.innerHTML = `<img src="icons/${me ? "me" : "standaard"}.png" alt="" width="52" height="52"><div><strong>${esc(tx("Change the app icon too?"))}</strong><p class="small" style="margin:.3rem 0 .6rem">${esc(me ? tx("With one dot, and the name Me on the Couch on your home screen.") : tx("With two dots again, and the name Two on the Couch on your home screen."))} ${esc(tx("On some phones the icon then moves: look for it among all apps."))}</p>
+    <div class="row2"><button class="btn primary" type="button" id="ibYes">${esc(tx("Change icon"))}</button><button class="btn" type="button" id="ibNo">${esc(tx("Not now"))}</button></div></div>`;
+  document.querySelector(".wrap").prepend(bar);
+  bar.querySelector("#ibNo").onclick = () => { iconAsked(); bar.remove(); };
+  bar.querySelector("#ibYes").onclick = async e => { e.target.disabled = true; try { await SaIcon.set({icon: me ? "me" : "standaard"}); bar.remove(); renderAppSettings(); } catch (x) { e.target.disabled = false; toastApp(tx("That didn't work: {why}", {why: x.message})); } };
+}
+const iconAsked = () => { const w = I18N.solo ? "me" : "two", no = ls.get("totc.iconNo") || []; if (!no.includes(w)) ls.set("totc.iconNo", [...no, w]); };
+const backSaid = n => n === 1 ? tx("Your 1 score is back.") : tx("Your {n} scores are back.", {n});
+const codeBox = () => `<label>${esc(tx("Reserve code or couch code"))}<input type="text" id="cbCode" placeholder="ME-ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="14"></label>
+  <div class="row2"><button class="btn primary" type="button" id="cbGo">${esc(tx("Get my scores back"))}</button></div><p class="small muted" id="cbMsg" role="status"></p>`;
+/* while scores are moving, the screens behind can't be used: what you'd fill in would end up on the wrong side */
+const hold = v => { const w = document.querySelector(".wrap"); if (w && !document.getElementById("welcome")) w.inert = v; };
+function mixAsk(m, e, go) {
+  m.innerHTML = `${esc(e.message)}<span class="row2" style="margin-top:.5rem"><button class="btn" type="button" data-mix="1">${esc(tx("Yes, put them together"))}</button></span><span>${esc(tx("Not yours? Then use another phone."))}</span>`;
+  m.querySelector("[data-mix]").onclick = go;
+}
+function seatAsk(m, e, join) {
+  m.innerHTML = `${esc(e.message)}<span class="row2" style="margin-top:.5rem"><button class="btn" type="button" data-seat="a">${esc(tx("I started this couch"))}</button><button class="btn" type="button" data-seat="b">${esc(e.fresh ? tx("I'm joining my partner") : tx("I joined this couch"))}</button></span>`;
+  for (const b of m.querySelectorAll("[data-seat]")) b.onclick = () => join(e.couchCode, b.dataset.seat);
+}
+function bindCode(root, done) {
+  const i = root.querySelector("#cbCode"), b = root.querySelector("#cbGo"), m = root.querySelector("#cbMsg"); if (!b) return;
+  const go = async (raw, o) => { if (b.disabled) return; b.disabled = i.disabled = true; hold(true); m.textContent = tx("Looking for your scores…");
+    try { done(await useCode(raw, {back: true, ...o})); } catch (e) { hold(false); b.disabled = i.disabled = false; if (e.code === "full") seatAsk(m, e, (c, want) => go(c, {want})); else if (e.code === "mix") mixAsk(m, e, () => go(raw, {mix: true})); else m.textContent = fbMsg(e); } };
+  b.onclick = () => go(i.value); i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); go(i.value); } };
+}
+const rsvWhen = t => t ? new Date(t).toLocaleString(I18N.lang === "nl" ? "nl-NL" : "en-GB", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"}) : "";
+const rsvWhat = () => tx("The copy keeps itself up to date. Last time: {when}.", {when: rsvWhen((ls.get("totc.rsv") || {}).at)});
+function rsvHtml() {
+  const r = ls.get("totc.rsv");
+  if (r && r.off) return `<p class="small">${esc(tx("This code is now used on another phone. Scores from this phone are no longer added to it."))}</p><p><b class="trcode sm">${esc(fmtMe(r.code))}</b></p>
+    <div class="row2"><button class="btn" type="button" id="rsHere">${esc(tx("Use it on this phone again"))}</button><button class="btn ghost" type="button" id="rsDrop">${esc(tx("Forget this code"))}</button></div><p class="small muted" id="rsMsg" role="status"></p>`;
+  if (r) return `<p>${esc(tx("Your reserve code:"))} <b class="trcode sm">${esc(fmtMe(r.code))}</b></p>
+    <p class="small keepcode">${esc(tx("Keep this code outside the app, for example by sending it to yourself. Lose both the phone and the code, and nobody can get your scores back, not even we."))}</p>
+    <div class="row2"><button class="btn" type="button" id="rsShare">${esc(tx("Share code"))}</button><button class="btn" type="button" id="rsCopy">${esc(tx("Copy code"))}</button></div>
+    <p class="small muted"><span id="rsWhen">${esc(rsvWhat())}</span> ${esc(tx("Anyone with the code can see and change your scores."))}</p>
+    <div class="danger"><p class="small muted">${esc(tx("Turning it off deletes the copy from the server. Your scores stay on this phone."))}</p><div class="row2"><button class="btn ghost" type="button" id="rsOff">${esc(tx("Turn off"))}</button></div></div><p class="small muted" id="rsMsg" role="status"></p>`;
+  return `<p class="small muted">${esc(tx("Your scores are only on this phone. With a reserve code you get them back on a new phone. Anonymous: no account, no email."))}</p>
+    <p class="small muted">${esc(tx("A copy of your scores, hidden titles, films you've seen, paused shows and film watchlist then goes to the server. Your name doesn't."))}</p>
+    <div class="row2"><button class="btn primary" type="button" id="rsMake">${esc(tx("Make a reserve code"))}</button></div><p class="small muted" id="rsMsg" role="status"></p>
+    <details class="adv"><summary>${esc(tx("I have a reserve code"))}</summary>${codeBox()}</details>`;
+}
+function bindRsv(root) {
+  const on = (id, f) => { const b = root.querySelector("#" + id); if (b) b.onclick = () => f(b); }, msg = t => { const m = root.querySelector("#rsMsg"); if (m) m.textContent = t; };
+  const redo = () => showFold("reserve");
+  on("rsMake", async b => { b.disabled = true; msg(tx("Making your reserve code…")); try { await rsvMake(); redo(); } catch (e) { msg(fbMsg(e)); b.disabled = false; rsvClean(); } });
+  const copy = async () => { try { await navigator.clipboard.writeText(fmtMe(ls.get("totc.rsv").code)); toastApp(tx("Code copied")); } catch (e) { toastApp(tx("Copying didn't work. Write the code down.")); } };
+  on("rsCopy", copy);
+  on("rsShare", async () => { const text = tx("My reserve code for Me on the Couch: {code}", {code: fmtMe(ls.get("totc.rsv").code)});
+    if (NATIVE ? Capacitor.isPluginAvailable("Share") : navigator.share) { try { NATIVE ? await Share.share({text}) : await navigator.share({text}); } catch (e) {} } else copy(); });
+  on("rsOff", b => { if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again: delete the copy"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Turn off"); } }, 5000); return; }
+    rsvStop(); toastApp(tx("Reserve code turned off. Your scores are still on this phone.")); redo(); rsvClean(); });
+  on("rsDrop", () => { rsvStop(); redo(); });
+  on("rsHere", async b => { b.disabled = true; msg(tx("Looking for your scores…")); try { const n = await rsvBack(ls.get("totc.rsv").code); backTo({me: true, n}); } catch (e) { msg(fbMsg(e)); b.disabled = false; } });
+  bindCode(root, backTo);
+}
+function backTo(r) { try { if (r.me) sessionStorage.setItem("totc.backWith", String(r.n)); } catch (e) {} location.reload(); }
+/* once, after ten scores: they are worth keeping now */
+function rsvHint() {
+  if (!I18N.solo || !rsvOk() || ls.get("totc.rsv") || ls.get("totc.rsvTold") || document.querySelector("#modeBar,#rsvBar,#iconBar,#newBar,#updBar,#installBar,#welcome,#tour") || nScores(rsvRows()) < 10) return;
+  const bar = document.createElement("div"); bar.id = "rsvBar"; bar.className = "updbar";
+  bar.innerHTML = `<div><strong>${esc(tx("Keep your scores safe?"))}</strong><p class="small" style="margin:.3rem 0 .6rem">${esc(tx("They're only on this phone. With a reserve code you get them back on a new one."))}</p>
+    <div class="row2"><button class="btn primary" type="button" id="rbYes">${esc(tx("Make a reserve code"))}</button><button class="btn" type="button" id="rbNo">${esc(tx("Not now"))}</button></div></div>`;
+  document.querySelector(".wrap").prepend(bar); const shut = () => { ls.set("totc.rsvTold", true); bar.remove(); };
+  bar.querySelector("#rbYes").onclick = () => { shut(); showFold("reserve"); }; bar.querySelector("#rbNo").onclick = shut;
 }
 function setSeat(seat) { try { localStorage.setItem("totc.me", seat); } catch (e) {} }
 let DB = null;
@@ -297,7 +639,9 @@ async function getDb() {
     try { await signedIn();
       // the couch may have been deleted by the partner: then go back to this phone's own storage
       try { const h = await getDoc(fdoc(fb.fs, "households/" + hh.hid)); if (!h.exists() && !h.metadata.fromCache) throw {code: "permission-denied"}; }
-      catch (e) { if (e && e.code === "permission-denied") { ls.set("totc.hh", null); ls.set("totc.snap", null); ls.set("totc.f.snap", null); ls.set("totc.sep", false); ls.set("totc.pseen", null); setTimeout(() => toastApp(tx("Your couch was deleted, with the scores in it. What you score from now on stays on this phone.")), 1500); DB = localDb(); return DB; } }
+      catch (e) { if (e && e.code === "permission-denied") {
+        let n = 0; try { n = toPhone(savedMine(hh).rows, hh.seat, false); } catch (x) { console.warn(x); } forgetCouch(hh); // your own scores were kept here
+        setTimeout(() => toastApp(n ? tx("Your couch was deleted. Your own scores are still on this phone.") : tx("Your couch was deleted, with the scores in it. What you score from now on stays on this phone.")), 1500); DB = localDb(); return DB; } }
       DB = fireDb(hh.hid); return DB; } catch (e) { console.warn("Firebase", e); }
   }
   DB = localDb(); return DB;
@@ -370,11 +714,11 @@ const partnerSeat = () => { const hh = ls.get("totc.hh"); return hh && hh.seat =
 const CAN = {a: false, b: false};
 let flipT = null;
 function followFlip(flip) {
-  const hh = ls.get("totc.hh"); clearTimeout(flipT); if (!hh || !!hh.flip === flip) return;
+  const hh = ls.get("totc.hh"); clearTimeout(flipT); if (!hh || closing || !!hh.flip === flip) return;
   if (document.querySelector(".sheet:not([hidden]),.qr:not([hidden])")) { flipT = setTimeout(() => followFlip(flip), 1000); return; } // someone is giving a score: after that
   const seat = swapP(hh.seat);
   if (!ls.set("totc.hh", {...hh, seat, flip})) return;
-  if ((ls.get("totc.own") || "a") !== seat) { const all = ls.get("totc.db"); if (all) ls.set("totc.db", swapLetters(all)); ls.set("totc.own", seat); } // what is only on this phone belongs to its owner
+  ls.set("totc.own", seat); // every score stays with the same name, also in the copy on this phone: the letters don't change, only who this phone belongs to
   setSeat(seat); ls.set("totc.pseen", null); ls.set("totc.seenAt", 0); ls.set("totc.f.snap", null);
   try { sessionStorage.setItem("totc.flipped", "1"); } catch (e) {}
   location.reload();
@@ -392,10 +736,11 @@ function watchCouch() {
   couchReady = getDb().then(db => {
     if (db.kind !== "shared") { ls.set("totc.sep", false); return; }
     const seat = (ls.get("totc.hh") || {}).seat; let told = false;
-    for (const p of ["a", "b"]) db.doc("meta/can_" + p).onSnapshot(s => { CAN[p] = !!s.exists; if (p !== seat || told) return; told = true; /* only once: a deleted couch must stay empty */ if (!s.exists) { db.doc("meta/can_" + p).set({flip: 1, at: Date.now()}).catch(() => {}); } }, () => {});
+    for (const p of ["a", "b"]) db.doc("meta/can_" + p).onSnapshot(s => { CAN[p] = !!s.exists; if (p !== seat && s.exists) ls.set("totc.two", (ls.get("totc.hh") || {}).hid); if (p !== seat || told) return; told = true; /* only once: a deleted couch must stay empty */ if (!s.exists) { db.doc("meta/can_" + p).set({flip: 1, at: Date.now()}).catch(() => {}); } }, () => {});
     let known; const first = new Promise(r => { known = r; }); // know whose phone this is before anything goes to Trakt
-    db.doc("meta/couch").onSnapshot(s => { followFlip(!!(s.exists && s.data() && s.data().flip)); known(); const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); v ? publishSeen() : unpublishSeen(); if (window.SAFilms) window.SAFilms.wake(); } refreshSepUI(); }, () => {});
+    db.doc("meta/couch").onSnapshot(s => { if (s.exists) followFlip(!!(s.data() || {}).flip); /* gone: the couch is being deleted, that is no switch */ known(); const v = !!(s.exists && s.data() && s.data().sep); if (v !== !!ls.get("totc.sep")) { ls.set("totc.sep", v); v ? publishSeen() : unpublishSeen(); if (window.SAFilms) window.SAFilms.wake(); } refreshSepUI(); }, () => {});
     db.doc("meta/seen_" + partnerSeat()).onSnapshot(s => { ls.set("totc.pseen", s.exists ? s.data() : null); refreshSepUI(); }, () => {});
+    setTimeout(fillMine, 8000);
     return Promise.race([first, new Promise(r => setTimeout(r, 3000))]);
   });
   return couchReady;
@@ -599,7 +944,7 @@ async function runNotify(force) {
 /* schedule notifications ahead (Android alarm): works with the app closed.
    One notification per day at 17:30, ids 7000000+day number, so rescheduling replaces the old one. */
 const PLAN_BASE = 7000000;
-const APP_NAME = "Two on the Couch";
+const APP_NAME = (I18N.solo ? "Me" : "Two") + " on the Couch";
 /* one line per kind: new episodes of shows you follow, premieres of shows on your watchlist */
 function planText(items) {
   const list = (xs, f) => xs.slice(0, 6).map(f).join(" · ") + (xs.length > 6 ? ` (+${xs.length - 6})` : "");
@@ -797,22 +1142,29 @@ function sepInfo() {
   return tx("On. Check-offs go to both accounts, and recommendations skip what either of you has seen.");
 }
 const nameOf = p => { try { return localStorage.getItem(p === "a" ? "totc.nameA" : "totc.nameB") || tx(p === "a" ? "Partner 1" : "Partner 2"); } catch (e) { return ""; } };
+function leaveInfo() { const m = mineCopy(), n = m && m.all ? nScores(m.d) : 0;
+  return n ? tx(n === 1 ? "1 score of {name} comes along on this phone." : "{n} scores of {name} come along on this phone.", {n, name: nameOf((ls.get("totc.hh") || {}).seat)}) : tx("Your own scores come along on this phone."); }
 function couchHtml(hh) {
   if (!firebaseConfig()) return `<p class="small muted">${esc(tx("Sharing isn't set up in this build, so scores stay on this phone."))}</p>`;
   if (hh) return `<p class="small muted">${esc(tx("Scores, check-offs and the watchlist are shared with your partner's phone."))}</p>
       <p>${esc(tx("Your couch code:"))} <b class="trcode sm">${esc(fmtCode(hh.code))}</b></p>
-      ${ls.get("totc.keepCode") === hh.code ? `<p class="small keepcode" id="hhKeep">${esc(tx("Keep this code outside the app too, for example by sending it to yourself. With a new phone you can't get back to your scores without it."))}</p>` : ""}
+      ${ls.get("totc.keepCode") === hh.code ? `<p class="small keepcode" id="hhKeep">${esc(tx("Keep this code outside the app too, for example by sending it to yourself. With a new phone you can't get back to your scores without it."))}</p>` : `<p class="small muted">${esc(tx("Your couch code is also your reserve code: with it you get your scores back on a new phone. Keep it somewhere safe."))}</p>`}
       <div class="row2"><button class="btn" type="button" id="hhShare">${esc(tx("Share code"))}</button><button class="btn" type="button" id="hhCopy">${esc(tx("Copy code"))}</button></div>
       <div class="whose"><span class="small" id="hhWhoL">${esc(tx("This phone belongs to"))}</span><div class="seg" id="hhWho" role="group" aria-labelledby="hhWhoL">${["a", "b"].map(p => `<button type="button" data-who="${p}" aria-pressed="${p === hh.seat}">${esc(nameOf(p))}</button>`).join("")}</div>
       <p class="small muted" id="hhWhoInfo" role="status">${esc(tx("Not right? Tap the other name: the other phone switches along by itself."))}</p></div>
       <label class="toggle"><input type="checkbox" id="hhSep"${ls.get("totc.sep") ? " checked" : ""}> ${esc(tx("We each have our own Trakt account"))}</label>
       <p class="small muted" id="hhSepInfo">${esc(sepInfo())}</p>
       <p class="small muted" id="hhSepMore"${ls.get("totc.sep") ? "" : " hidden"}>${esc(tx("With your own accounts, episodes you check off in the app from now on go to both accounts. What you watched before stays in your own Trakt account and isn't copied; the app shows per show who got furthest."))}</p>
-      <div class="danger"><p class="small muted">${esc(tx("Leaving removes only this phone. Deleting removes everything of your couch from the server (scores, check-offs, swipes, the code), for both of you."))}</p>
+      <div class="danger"><p class="small muted">${esc(tx("Leaving: your own scores come along on this phone, and the couch stays for your partner. Deleting removes everything of your couch from the server (scores, check-offs, swipes, the code), for both of you. Your own scores stay on this phone."))}</p>
+      <div class="leavebox" id="hhLeaveBox" hidden><p class="small">${esc(leaveInfo())}</p>
+        <label class="toggle"><input type="checkbox" id="hhWipe"> ${esc(tx("Also remove my scores from this couch"))}</label>
+        <p class="small muted" id="hhWipeInfo" hidden>${esc(tx("Your partner then no longer sees them, and this phone has the only copy. Lose the phone and they're gone."))}</p>
+        <p class="small muted">${esc(tx("Want to be able to come back? Then keep your couch code: {code}.", {code: fmtCode(hh.code)}))}</p>
+        <p class="small muted" id="hhOneTrakt" hidden>${esc(tx("Do you share one Trakt account? Then what either of you watches keeps coming in here. Link your own account after leaving."))}</p></div>
       <div class="row2"><button class="btn ghost" type="button" id="hhLeave">${esc(tx("Leave couch"))}</button><button class="btn ghost" type="button" id="hhDelete">${esc(tx("Delete couch"))}</button></div></div>`;
   return `<p class="small muted">${esc(tx("Share scores and check-offs with your partner. Anonymous: no account, no email, just a code."))}</p>
       <div class="row2"><button class="btn${invited() ? "" : " primary"}" type="button" id="hhNew">${esc(tx("Start a couch"))}</button></div>
-      <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" value="${esc(fmtCode(invited()))}" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
+      <label>${esc(tx("Or join with your partner's code"))}<input type="text" id="hhCode" value="${esc(fmtCode(invited()))}" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" maxlength="14"></label>
       ${invited() ? `<p class="small keepcode" id="hhInv">${esc(tx("The code from the invitation is filled in. Is it from your partner? Then tap Join."))}</p>` : ""}
       <div class="row2"><button class="btn${invited() ? " primary" : ""}" type="button" id="hhJoin">${esc(tx("Join"))}</button></div>
       <p class="small muted">${esc(tx("Your own scores on this phone come along. Scores you filled in for your partner don't."))}</p>`;
@@ -824,20 +1176,27 @@ const fbMsg = e => { const m = String(e && e.message || e);
 function bindCouch(root, after) {
   const on = (id, f) => { const b = root.querySelector("#" + id); if (b) b.onclick = f; };
   const msg = t => { const m = root.querySelector("#hhMsg"); if (m) m.textContent = t; };
-  const lock = v => { for (const b of root.querySelectorAll("#hhNew,#hhJoin,#hhLeave,#hhDelete,[data-seat]")) b.disabled = v; }; // a second tap would start a second couch
+  const lock = v => { for (const b of root.querySelectorAll("#hhNew,#hhJoin,#hhLeave,#hhDelete,[data-seat]")) b.disabled = v; hold(v); }; // a second tap would start a second couch
   on("hhNew", async () => { lock(true); msg(tx("Setting up your couch…")); try { await createHousehold(); after(); } catch (e) { msg(fbMsg(e)); } finally { lock(false); } });
-  const join = async (code, want) => { lock(true); msg(tx("Joining…")); try { await joinHousehold(code, want); after(); } catch (e) {
-    if (e.code !== "full") { msg(fbMsg(e)); return; }
+  const join = async (code, want, mix) => { lock(true); msg(tx("Joining…")); try { const r = await useCode(code, {want, mix}); if (r.me) backTo(r); else after(); } catch (e) {
     const m = root.querySelector("#hhMsg"); if (!m) return;
-    m.innerHTML = `${esc(e.message)}<span class="row2" style="margin-top:.5rem"><button class="btn" type="button" data-seat="a">${esc(tx("I started this couch"))}</button><button class="btn" type="button" data-seat="b">${esc(tx("I joined this couch"))}</button></span>`;
-    for (const b of m.querySelectorAll("[data-seat]")) b.onclick = () => join(e.couchCode, b.dataset.seat); } finally { lock(false); } };
+    if (e.code === "mix") { mixAsk(m, e, () => join(code, want, true)); return; }
+    if (e.code !== "full") { msg(fbMsg(e)); return; }
+    seatAsk(m, e, join); } finally { lock(false); } };
   on("hhJoin", () => join(root.querySelector("#hhCode").value));
-  on("hhLeave", async () => { const b = root.querySelector("#hhLeave");
-    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again to leave"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Leave couch"); } }, 4000); return; }
-    ls.set("totc.sep", false); ls.set("totc.pseen", null); ls.set("totc.seenAt", 0); await leaveHousehold(); location.reload(); });
+  const after0 = (k, n) => { try { const me = sessionStorage.getItem("totc.thenSolo"); sessionStorage.removeItem("totc.thenSolo"); if (me) goSolo(); else ls.set("totc.askMode", true); sessionStorage.setItem(k, String(n)); } catch (e) {} location.reload(); }; // off the couch: on your own, or ask
+  const lb = root.querySelector("#hhLeave"), box = root.querySelector("#hhLeaveBox"), wipe = root.querySelector("#hhWipe"); let leaveT = null;
+  const calm = () => { clearTimeout(leaveT); leaveT = setTimeout(() => { if (!lb.isConnected || lb.disabled) return; delete lb.dataset.sure; lb.textContent = tx("Leave couch"); box.hidden = true; try { if (sessionStorage.getItem("totc.thenSolo")) { sessionStorage.removeItem("totc.thenSolo"); const m = root.querySelector("#hhMsg"); if (m && m.textContent === tx("To watch on your own you leave the couch. Your own scores come along.")) msg(""); } } catch (e) {} wipe.checked = false; wipe.onchange(); clearTimeout(leaveT); }, 30000); };
+  if (wipe) wipe.onchange = () => { root.querySelector("#hhWipeInfo").hidden = !wipe.checked; if (lb.dataset.sure) calm(); };
+  on("hhLeave", async () => {
+    if (!lb.dataset.sure) { lb.dataset.sure = "1"; lb.textContent = tx("Tap again to leave"); box.querySelector("p").textContent = leaveInfo(); box.hidden = false; calm();
+      if (!ls.get("totc.sep")) E.linked().then(v => { root.querySelector("#hhOneTrakt").hidden = !v; }); return; }
+    clearTimeout(leaveT); lock(true); wipe.disabled = true; msg(tx("Saving your scores on this phone…"));
+    try { const n = await leaveHousehold(wipe.checked); after0("totc.leftWith", n); }
+    catch (e) { msg(fbMsg(e)); lock(false); wipe.disabled = false; calm(); } });
   on("hhDelete", async () => { const b = root.querySelector("#hhDelete");
     if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tx("Tap again: delete for both of you"); setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = tx("Delete couch"); } }, 5000); return; }
-    lock(true); msg(tx("Deleting…")); try { await dissolveHousehold(); location.reload(); } catch (e) { msg(fbMsg(e)); lock(false); } });
+    lock(true); msg(tx("Deleting…")); try { after0("totc.goneWith", await dissolveHousehold()); } catch (e) { msg(fbMsg(e)); lock(false); delete b.dataset.sure; b.textContent = tx("Delete couch"); } });
   let sure = false;
   for (const b of root.querySelectorAll("#hhWho [data-who]")) b.onclick = async () => {
     const hh = ls.get("totc.hh"), info = root.querySelector("#hhWhoInfo"); if (!hh) return;
@@ -964,6 +1323,7 @@ function showCredits() {
 }
 async function renderAppSettings() {
   const host = $("#appSettings"); if (!host) return;
+  try { sessionStorage.removeItem("totc.thenSolo"); } catch (e) {}
   const linkedNow = await E.linked();
   const relink = linkedNow && !!ls.get("totc.relogin"); // the token is there, but Trakt refused it
   if (relink) FOLD_OPEN.add("trakt");
@@ -981,7 +1341,9 @@ async function renderAppSettings() {
       <div id="traktCode"></div>
       <div class="row2">${relink ? `<button class="btn primary" type="button" id="trLink">${esc(tx("Link again"))}</button>` : linkedNow ? `<button class="btn" type="button" id="trUnlink">${esc(tx("Unlink"))}</button>` : `<button class="btn primary" type="button" id="trLink">${esc(tx("Link Trakt"))}</button>`}</div>
     `)}
+    ${fold("mode", tx("Together or on your own"), I18N.solo ? tx("On my own") : tx("Together"), `${modeHtml(I18N.solo)}<p class="small muted" id="modeMsg" role="status"></p>`)}
     ${fold("couch", tx("Your couch"), hh ? tx("Code {code}", {code: fmtCode(hh.code)}) : tx("Not set up: scores stay on this phone"), `${couchHtml(hh)}<p class="small muted" id="hhMsg"></p>`)}
+    ${rsvOk() && (I18N.solo || ls.get("totc.rsv")) ? fold("reserve", tx("Reserve code"), !ls.get("totc.rsv") ? tx("Off: your scores are only on this phone") : ls.get("totc.rsv").off ? tx("Used on another phone") : fmtMe(ls.get("totc.rsv").code), rsvHtml()) : ""}
     <div id="slotNames"></div>
     ${NATIVE ? fold("notif", tx("Notifications"), notifOk ? tx("On, at 17:30") : tx("Off"), `
       <p class="small muted">${esc(notifOk ? tx("On: at 17:30 on days when a show you follow gets a new episode or a show on your watchlist premieres. Works with the app closed.") : tx("Off. Turn on to get a notification for new episodes and premieres."))}</p>
@@ -1036,10 +1398,10 @@ async function renderAppSettings() {
   { const fs = $("#filmSet"); if (fs) window.SAFilms.settings(fs); }
   const tb = $("#tourBtn"); if (tb) tb.onclick = startTour;
   const slot = $("#slotNames"); if (slot && names) slot.replaceWith(names);
-  { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")} & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`; }
+  { const ns = $("#namesSum"); if (ns) ns.textContent = `${localStorage.getItem("totc.nameA") || tx("Partner 1")}${I18N.solo ? "" : ` & ${localStorage.getItem("totc.nameB") || tx("Partner 2")}`}`; }
   for (const d of $("#settings").querySelectorAll("details.appset.fold[data-fold]")) d.ontoggle = () => { if (d.open) FOLD_OPEN.add(d.dataset.fold); else FOLD_OPEN.delete(d.dataset.fold); };
   if (DEMO()) { // sample data: no Trakt, couch or imports; one way out instead
-    host.querySelectorAll('[data-fold="trakt"], [data-fold="couch"], [data-fold="films"]').forEach(el => el.remove());
+    host.querySelectorAll('[data-fold="trakt"], [data-fold="mode"], [data-fold="couch"], [data-fold="films"]').forEach(el => el.remove());
     host.querySelectorAll("#nfBox, #impTxt, #fullRef").forEach(el => (el.closest("details.adv") || el).remove());
     const card = document.createElement("div"); card.className = "appset";
     card.innerHTML = `<h3>${esc(tx("Demo"))}</h3><p class="small muted">${esc(tx("You're trying the app with a made-up couple. Ready for your own shows? Start over and link Trakt."))}</p>
@@ -1047,6 +1409,12 @@ async function renderAppSettings() {
     host.prepend(card); card.querySelector("#demoExit").onclick = exitDemo;
   }
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
+  for (const b of host.querySelectorAll("[data-mode]")) b.onclick = () => {
+    const me = b.dataset.mode === "me", m = host.querySelector("#modeMsg"); if (me === I18N.solo) return;
+    if (!me) { endSolo(); location.reload(); return; }
+    if (!ls.get("totc.hh")) { if (goSolo()) location.reload(); else m.textContent = tx("Saving failed. Please try again."); return; }
+    // on a couch: leaving comes first, with everything it asks
+    showCouch("hhLeave").then(() => { try { sessionStorage.setItem("totc.thenSolo", "1"); } catch (e) {} /* after drawing: every new drawing forgets it */ const l = document.getElementById("hhLeave"); if (l && !l.dataset.sure) l.click(); const x = document.getElementById("hhMsg"); if (x) x.textContent = tx("To watch on your own you leave the couch. Your own scores come along."); }); };
   on("trLink", () => { const lb = host.querySelector("#trLink"); linkTrakt(host.querySelector("#traktCode"), () => { renderAppSettings(); if (!ls.get("totc.refAt")) runRefresh(false); }, lb); });
   on("trHelp", () => openHelp(ls.get("totc.relogin") ? "errors" : "start"));
   for (const l of host.querySelectorAll('.helpdoc a[href^="#"]')) l.onclick = ev => { ev.preventDefault();
@@ -1058,6 +1426,7 @@ async function renderAppSettings() {
     for (const k of ["totc.D", "totc.refAt", "totc.fullAt"]) ls.set(k, null); // these shows belong to the old account; scores stay
     Dmem = null; try { const D = await currentData(); await scheduleUpcoming(D); await feedRunner(D); } catch (e) { console.warn("unlink", e); }
     renderAppSettings(); });
+  { const rs = host.querySelector('[data-fold="reserve"]'); if (rs) bindRsv(rs); }
   bindCouch(host, () => { try { if (ls.get("totc.keepCode")) sessionStorage.setItem("totc.showCouch", "1"); } catch (e) {} location.reload(); });
   on("ntOn", async () => { try { await LocalNotifications.requestPermissions(); ls.set("totc.notify", true); const D = await currentData(); await feedRunner(D); } catch (e) {} renderAppSettings(); });
   on("ntTest", async () => { toastApp(tx("Checking for new episodes…")); const l = await runNotify(true) || [];
@@ -1081,7 +1450,7 @@ async function renderAppSettings() {
     };
     bgCode.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); bgGo.click(); } }; }
   for (const bt of host.querySelectorAll("[data-icon]")) bt.onclick = async () => {
-    try { await SaIcon.set({icon: bt.dataset.icon}); renderAppSettings();
+    try { await SaIcon.set({icon: bt.dataset.icon}); iconAsked(); { const b = document.getElementById("iconBar"); if (b) b.remove(); } renderAppSettings();
       toastApp(tx("Icon changed. It can take a moment for your home screen to show it. Icon gone from your home screen? Drag it back from the app list.")); }
     catch (e) { toastApp(tx("Couldn't change the icon: {why}", {why: e.message})); } };
   for (const bt of host.querySelectorAll("[data-look-zoom]")) bt.onclick = () => { window.SALook.set("zoom", +bt.dataset.lookZoom); renderAppSettings(); };
@@ -1099,7 +1468,7 @@ async function renderAppSettings() {
 const DEMO = () => !!ls.get("totc.demo");
 const CONTACT = "twoonthecouch.app@gmail.com";
 /* "What's new": shown once after an update (not on a fresh install); only versions listed here get a note */
-const WHATS_NEW = {"1.4.2": ["Films! Tap Films at the top to pick a film together, just like shows", "Rate films and get tips that suit you both, with your own streaming services", "Films you've watched and your film watchlist go to Trakt", "On a couch? Update the app on both phones to share films", "On a couch you now see whose phone this is, and you can switch it with one tap (Settings → Your couch)", "Long titles now fit on narrow phones"], "1.4.1": ["On a couch you now see whose phone this is, and you can switch it with one tap (Settings → Your couch)", "Film tips now look at what you thought of the other parts of a series"], "1.4.0": ["Films! Tap Films at the top to pick a film together, just like shows", "Rate films and get tips that suit you both, with your own streaming services", "Films you've watched and your film watchlist go to Trakt", "On a couch? Update the app on both phones to share films"], "1.3.6": ["Six new app icons, under Settings → Look on this phone", "Badges to collect, with a Valentine's badge from 7 to 14 February", "Long watchlists now load completely", "Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are"], "1.3.5": ["Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are", "Linking Trakt uses Trakt's new sign-in address"], "1.3.4": ["A short tour shows you around; find it again under Help & FAQ", "Tap a poster for episodes and choices, instead of going to Trakt", "Scores after a finished season now show what you tapped", "The welcome screens have a Back button", "Checking off is more reliable, also with two phones or no internet", "A short buzz when you check off, match or give a score", "Choices on a card now look like buttons; Watched is now Check off", "Joining a couch takes your own scores along"], "1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
+const WHATS_NEW = {"1.5.0": ["Watching on your own? Switch to Me on the Couch under Settings → Together or on your own", "One of you alone tonight? Tap your name on Tonight, and picking is just for you", "Picking goes in short rounds of 10, for shows too", "Checking off now says who it counts for", "New phone? Your couch code brings your scores back. Watching alone? Then make a reserve code", "Leaving a couch? Your own scores now come along"], "1.4.2": ["Films! Tap Films at the top to pick a film together, just like shows", "Rate films and get tips that suit you both, with your own streaming services", "Films you've watched and your film watchlist go to Trakt", "On a couch? Update the app on both phones to share films", "On a couch you now see whose phone this is, and you can switch it with one tap (Settings → Your couch)", "Long titles now fit on narrow phones"], "1.4.1": ["On a couch you now see whose phone this is, and you can switch it with one tap (Settings → Your couch)", "Film tips now look at what you thought of the other parts of a series"], "1.4.0": ["Films! Tap Films at the top to pick a film together, just like shows", "Rate films and get tips that suit you both, with your own streaming services", "Films you've watched and your film watchlist go to Trakt", "On a couch? Update the app on both phones to share films"], "1.3.6": ["Six new app icons, under Settings → Look on this phone", "Badges to collect, with a Valentine's badge from 7 to 14 February", "Long watchlists now load completely", "Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are"], "1.3.5": ["Invite your partner with a link: the couch code is already filled in", "A reminder to keep your couch code, with a Copy code button", "Scores show the first letter of your names, so you can see whose they are", "Linking Trakt uses Trakt's new sign-in address"], "1.3.4": ["A short tour shows you around; find it again under Help & FAQ", "Tap a poster for episodes and choices, instead of going to Trakt", "Scores after a finished season now show what you tapped", "The welcome screens have a Back button", "Checking off is more reliable, also with two phones or no internet", "A short buzz when you check off, match or give a score", "Choices on a card now look like buttons; Watched is now Check off", "Joining a couch takes your own scores along"], "1.3.3": ["Tidier settings, with help and FAQ", "A show you start shows up in Keep watching right away", "Remove a match with the cross; a yes counts for a week", "Trakt link expired? One tap to link again", "Invite your partner with a link to Google Play"], "1.3.2": ["Clearer start without Trakt, with a button to try the demo", "A Yes! or No stamp when you pick together", "A notification when a show on your watchlist premieres", "Under Us: which of your shows are on which service", "Delete your couch or send feedback from the settings"]};
 async function appVersion() { try { return NATIVE ? (await App.getInfo()).version : null; } catch (e) { return null; } }
 async function whatsNew() {
   const v = await appVersion(); if (!v) return;
@@ -1109,6 +1478,16 @@ async function whatsNew() {
   bar.innerHTML = `<div><strong>${esc(tx("New in version {v}", {v}))}</strong><ul class="small" style="margin:.3rem 0 0;padding-left:1.1rem">${notes.map(n => `<li>${esc(tx(n))}</li>`).join("")}</ul></div>`;
   const b = document.createElement("button"); b.className = "btn"; b.type = "button"; b.textContent = tx("Okay"); b.onclick = () => bar.remove();
   bar.appendChild(b); document.querySelector(".wrap").prepend(bar);
+}
+/* just left a couch: on your own, or a new couch? Stays until you answer */
+function askMode() {
+  if (ls.get("totc.hh") || I18N.solo || document.getElementById("modeBar")) return ls.set("totc.askMode", null);
+  const bar = document.createElement("div"); bar.id = "modeBar"; bar.className = "updbar";
+  bar.innerHTML = `<div><strong>${esc(tx("How do you want to go on?"))}</strong><p class="small" style="margin:.3rem 0 .6rem">${esc(tx("Your own scores are on this phone. You can always change this in Settings."))}</p>
+    <div class="row2"><button class="btn primary" type="button" id="mbMe">${esc(tx("On my own"))}</button><button class="btn" type="button" id="mbTwo">${esc(tx("Together"))}</button></div></div>`;
+  document.querySelector(".wrap").prepend(bar); setTimeout(() => window.scrollTo({top: 0}), 50); // the page may open where the settings were scrolled to
+  bar.querySelector("#mbMe").onclick = () => { ls.set("totc.askMode", null); goSolo(); location.reload(); };
+  bar.querySelector("#mbTwo").onclick = () => { ls.set("totc.askMode", null); bar.remove(); showCouch("hhNew"); };
 }
 /* the demo data was made on a fixed day; move every date along to today so it never looks stale
    (dates as "2026-12-05..." strings, times in ms, and month keys like "2026-11" in the watch-time stats) */
@@ -1145,10 +1524,10 @@ async function startDemo() {
   try { localStorage.setItem("totc.nameA", d.names[0]); localStorage.setItem("totc.nameB", d.names[1]); } catch (e) {}
   location.reload();
 }
-const BEFORE = ["totc.db", "totc.nameA", "totc.nameB", "totc.me", "totc.own", "totc.moved", "totc.welcomed", "totc.f.set", "totc.f.last", "totc.f.q", "totc.kind"];
+const BEFORE = ["totc.db", "totc.nameA", "totc.nameB", "totc.me", "totc.own", "totc.moved", "totc.left", "totc.bye", "totc.welcomed", "totc.f.set", "totc.f.last", "totc.f.q", "totc.kind"];
 function exitDemo() { // back to how it was, or a clean start; language, country and look stay
   const before = ls.get("totc.before");
-  const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay", "totc.tourSeen", "totc.invite", "totc.badges", "totc.badgeYear", "totc.keepIcon"]);
+  const keep = new Set(["totc.lang", "totc.country", "totc.theme", "totc.zoom", "totc.count", "totc.countDay", "totc.tourSeen", "totc.invite", "totc.badges", "totc.badgeYear", "totc.keepIcon", "totc.solo", "totc.rsv", "totc.rsvSent", "totc.rsvGone", "totc.rsvTold", "totc.iconNo"]);
   try { Object.keys(localStorage).filter(k => k.startsWith("totc.") && !keep.has(k)).forEach(k => localStorage.removeItem(k)); for (const k in before || {}) localStorage.setItem(k, before[k]); } catch (e) {}
   location.reload();
 }
@@ -1176,11 +1555,13 @@ function welcome() {
   const w = document.createElement("div"); w.className = "welcome"; w.id = "welcome"; w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true");
   document.body.appendChild(w); document.body.style.overflow = "hidden"; $(".wrap").inert = true;
   new MutationObserver(() => { const h = w.querySelector("h1, h2"); if (h && !w.contains(document.activeElement)) { h.tabIndex = -1; h.focus({preventScroll: true}); } }).observe(w, {childList: true}); // each step: a screen reader starts at its title
+  // steps: 0 start, 1 together or alone, 2 Trakt, 3 couch, 4 services, 5 names
+  const skip = n => (n === 1 && (invited() || !!ls.get("totc.hh"))) || (n === 3 && I18N.solo), next = n => { do n++; while (skip(n)); return n; }, prev = n => { do n--; while (skip(n)); return n; };
   let step = 0, keep = null; // keep: saves what was filled in on this step before going back
-  const goBack = async () => { if (!step) return false; const k = keep, s = step; keep = null; if (k) try { await k(); } catch (e) {} if (step === s) { step--; render(); } return true; };
+  const goBack = async () => { if (!step) return false; const k = keep, s = step; keep = null; if (k) try { await k(); } catch (e) {} if (step === s) { step = prev(s); render(); } return true; };
   if (NATIVE) App.addListener("backButton", () => { if (step) goBack(); else App.minimizeApp(); });
   w.addEventListener("click", e => { if (e.target.closest("#wBack")) goBack(); });
-  w.addEventListener("invite", () => { if (step === 0 || step === 2) render(); });
+  w.addEventListener("invite", () => { if (step === 0 || step === 3) render(); else if (step === 1) { step = 2; I18N.setSolo(false); ls.set("totc.solo", null); render(); } });
   const close = async () => { ls.set("totc.welcomed", true); if (!ls.get("totc.tourSeen")) ls.set("totc.tour", true); const v = await appVersion(); if (v) ls.set("totc.seenVer", v); w.remove(); document.body.style.overflow = "";
     // reload so the chosen language and country are in effect, then refresh once if this is the first time
     if ((await E.linked()) && !ls.get("totc.refAt")) ls.set("totc.refreshNow", true);
@@ -1188,9 +1569,9 @@ function welcome() {
   const render = async () => {
     const at = step; keep = null; // the step can change while something is being looked up
     const back = `<button class="btn ghost wback" type="button" id="wBack">${esc(tx("Back"))}</button>`;
-    const dots = `<div class="wdots" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>`;
+    const dots = `<div class="wdots" aria-hidden="true">${[0, 1, 2, 3, 4, 5].filter(i => !skip(i)).map(i => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>`;
     if (step === 0) {
-      w.innerHTML = `<div class="wcard"><img class="wlogo" src="icons/standaard.png" alt="" width="88" height="88"><h1>Two on the <span>Couch</span></h1>
+      w.innerHTML = `<div class="wcard"><img class="wlogo" src="icons/standaard.png" alt="" width="88" height="88"><h1>${esc(tx("Two on the"))} <span>Couch</span></h1>
         <h2>${esc(tx("Pick what to watch, together"))}</h2><ul class="wlist">${["Pick a series together", "See which episode you're on", "Get tips that suit you both"].map(t => `<li>${esc(tx(t))}</li>`).join("")}</ul>
         ${invited() ? `<p class="small keepcode">${esc(tx("Your invitation is ready. Tap Get started: the code is filled in at Your couch."))}</p>` : ""}
         <p class="small muted">${esc(tx("The app uses Trakt, a free service that keeps track of what you watch. You can try the demo without it."))}</p>
@@ -1200,24 +1581,30 @@ function welcome() {
         <button class="btn ghost wdemo" type="button" id="wDemo">${esc(tx("Try the demo first, no Trakt needed"))}</button>${dots}</div>`;
       $("#wLang").onchange = e => { ls.set("totc.lang", e.target.value); location.reload(); };
       $("#wCountry").onchange = e => ls.set("totc.country", e.target.value);
-      $("#wNext").onclick = () => { ls.set("totc.country", $("#wCountry").value); step = 1; render(); };
+      $("#wNext").onclick = () => { ls.set("totc.country", $("#wCountry").value); step = next(0); render(); };
       $("#wDemo").onclick = () => { ls.set("totc.country", $("#wCountry").value); startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))); };
     } else if (step === 1) {
+      const cur = ls.get("totc.solo");
+      w.innerHTML = `<div class="wcard"><h2>${esc(tx("How do you watch?"))}</h2><p class="wlead">${esc(tx("You can change this later in Settings."))}</p>${modeHtml(cur)}
+        <details class="adv whave"><summary>${esc(tx("I have a reserve code"))}</summary><p class="small muted">${esc(tx("New phone? Fill in your reserve code, or just your couch code."))}</p>${codeBox()}</details>${back}${dots}</div>`;
+      bindCode(w, r => { if (r.me) toastApp(backSaid(r.n)); I18N.setSolo(!!r.me); if (step === 1) { step = next(1); render(); } });
+      for (const b of w.querySelectorAll("[data-mode]")) b.onclick = () => { const me = b.dataset.mode === "me"; if (me) goSolo(); else ls.set("totc.solo", null); I18N.setSolo(me); step = next(1); render(); };
+    } else if (step === 2) {
       const linked = await E.linked(); if (step !== at) return;
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Link Trakt"))}</h2>
         <p class="wlead">${esc(tx("Two on the Couch reads what you've watched from Trakt, and sends the episodes you check off back. Share one account, or each link your own and switch that on under Your couch."))}</p>
         <div id="wTrakt">${linked ? `<p>${esc(tx("Linked!"))}</p>` : `<button class="btn primary" type="button" id="wLink">${esc(tx("Link Trakt"))}</button>`}</div>
         <p class="small muted">${esc(tx("No Trakt account yet? It's free at trakt.tv, and you can fill it with your Netflix history later under Settings → Data."))}</p>
         <button class="btn${linked ? " primary" : ""} wnext" type="button" id="wNext">${esc(linked ? tx("Next") : tx("Skip for now"))}</button>${back}${dots}</div>`;
-      const lb = w.querySelector("#wLink"); if (lb) lb.onclick = () => linkTrakt(w.querySelector("#wTrakt"), () => { if (step === 1) render(); }, lb);
-      $("#wNext").onclick = () => { step = 2; render(); };
-    } else if (step === 2) {
+      const lb = w.querySelector("#wLink"); if (lb) lb.onclick = () => linkTrakt(w.querySelector("#wTrakt"), () => { if (step === 2) render(); }, lb);
+      $("#wNext").onclick = () => { step = next(2); render(); };
+    } else if (step === 3) {
       const hh = ls.get("totc.hh");
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Your couch"))}</h2><div id="wCouch">${couchHtml(hh)}<p class="small muted" id="hhMsg"></p></div>
         <button class="btn${hh ? " primary" : ""} wnext" type="button" id="wNext">${esc(hh ? tx("Next") : tx("Just me for now"))}</button>${back}${dots}</div>`;
-      bindCouch(w, () => { if (step === 2) render(); });
-      $("#wNext").onclick = () => { step = 3; render(); };
-    } else if (step === 3) {
+      bindCouch(w, () => { if (step === 3) render(); });
+      $("#wNext").onclick = () => { step = 4; render(); };
+    } else if (step === 4) {
       const db = await getDb(); let cur = [];
       try { cur = await new Promise(res => { const off = db.doc("meta/services").onSnapshot(sn => { off && off(); res(sn.exists && Array.isArray(sn.data().list) ? sn.data().list : []); }); }); } catch (e) {}
       if (step !== at) return;
@@ -1228,7 +1615,7 @@ function welcome() {
         <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${back}${dots}</div>`;
       const save = async () => { try { await Promise.race([db.doc("meta/services").set({list: [...picked], at: Date.now()}), new Promise(r => setTimeout(r, 1500))]); } catch (e) {} }; // without internet Firebase keeps it and sends it later
       w.querySelector("#wSvc").onclick = e => { const b = e.target.closest("button[data-svc]"); if (!b) return; const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); on ? picked.add(b.dataset.svc) : picked.delete(b.dataset.svc); keep = save; };
-      $("#wNext").onclick = async () => { await save(); if (step === at) { step = 4; render(); } };
+      $("#wNext").onclick = async () => { await save(); if (step === at) { step = 5; render(); } };
     } else {
       const seat = (ls.get("totc.hh") || {}).seat || "a";
       const you = seat === "a" ? "inA" : "inB", them = seat === "a" ? "inB" : "inA";
@@ -1236,7 +1623,7 @@ function welcome() {
       w.innerHTML = `<div class="wcard"><h2>${esc(tx("Who's on the couch?"))}</h2>
         <p class="wlead">${esc(tx("Names stay on this phone. They're only used to show who rated what."))}</p>
         <label>${esc(tx("Your name"))}<input type="text" id="wYou" maxlength="20" value="${esc(nm(seat === "a" ? "totc.nameA" : "totc.nameB"))}"></label>
-        <label>${esc(tx("Your partner's name"))}<input type="text" id="wThem" maxlength="20" value="${esc(nm(seat === "a" ? "totc.nameB" : "totc.nameA"))}"></label>
+        <label${I18N.solo ? " hidden" : ""}>${esc(tx("Your partner's name"))}<input type="text" id="wThem" maxlength="20" value="${esc(nm(seat === "a" ? "totc.nameB" : "totc.nameA"))}"></label>
         <button class="btn primary wnext" type="button" id="wNext">${esc(tx("Next"))}</button>${back}${dots}</div>`;
       keep = () => {
         const y = $("#wYou").value.trim(), t = $("#wThem").value.trim();
@@ -1374,6 +1761,12 @@ async function boot() {
   });
   watchInvites();
   try { if (sessionStorage.getItem("totc.flipped")) { sessionStorage.removeItem("totc.flipped"); const hh = ls.get("totc.hh"); if (hh) toastApp(tx("This phone now belongs to {name}", {name: nameOf(hh.seat)})); } } catch (e) {}
+  try { const l = sessionStorage.getItem("totc.leftWith"); if (l) { sessionStorage.removeItem("totc.leftWith"); toastApp(+l === 1 ? tx("You left the couch. Your 1 score is on this phone.") : +l > 1 ? tx("You left the couch. Your {n} scores are on this phone.", {n: +l}) : tx("You left the couch.")); } } catch (e) {}
+  try { const n = sessionStorage.getItem("totc.goneWith"); if (n) { sessionStorage.removeItem("totc.goneWith"); toastApp(+n ? tx("The couch is deleted. Your scores are still on this phone: {n}.", {n}) : tx("The couch is deleted.")); } } catch (e) {}
+  try { const n = sessionStorage.getItem("totc.backWith"); if (n) { sessionStorage.removeItem("totc.backWith"); toastApp(backSaid(+n)); } } catch (e) {}
+  if (ls.get("totc.askMode")) askMode();
+  setTimeout(askIcon, 2500); setTimeout(rsvHint, 3500); setTimeout(() => rsvClean().then(rsvSync), 5000);
+  if (NATIVE) App.addListener("resume", rsvSync);
   try { if (sessionStorage.getItem("totc.showCouch")) { sessionStorage.removeItem("totc.showCouch"); showCouch("hhShare"); } } catch (e) {} // just started a couch: show the code
   watchCouch().then(() => watchQueues()).then(() => {
     if (sepOn() && (ls.get("totc.seenAt") || 0) < (ls.get("totc.refAt") || 1)) publishSeen();
@@ -1381,6 +1774,7 @@ async function boot() {
   setInterval(() => { if (pendingQ()) runSync(); }, 60000);
   setTimeout(cleanup, 15000);
   setTimeout(countMe, 6000);
+  if (ls.get("totc.bye")) setTimeout(() => goodbye().catch(e => console.warn("bye", e)), 5000);
   setTimeout(() => checkUpdate(false), 4000);
   setTimeout(seasonBadge, 5000);
   if (NATIVE) App.addListener("resume", () => { checkUpdate(false); setTimeout(seasonBadge, 2000); setTimeout(countMe, 6000); });  // count a return to the app too (still once a day)
@@ -1399,7 +1793,18 @@ async function askReview() {
   ls.set("totc.rv", {n: r.n + 1, at: now});
   try { await InAppReview.requestReview(); } catch (e) {}
 }
-window.SAApp = {db: getDb, runRefresh, runSync, runNotify, checkUpdate, ls, askReview,
+/* who is watching tonight: both ("s"), or just one of you. Choosing alone stays on this phone, for this evening and this couch only
+   (own yeses never reach your partner or become a match). Tomorrow it is the two of you again. s = shows, f = films, {id: [yes or no, when]} */
+const EVE = "totc.eve";
+const eveNow = () => { const d = new Date(Date.now() - 5 * 36e5), day = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(), ctx = DEMO() ? "demo" : (ls.get("totc.hh") || {}).hid || "phone", o = ls.get(EVE);
+  return o && o.day === day && o.ctx === ctx ? o : {day, ctx, who: "s"}; };
+const eve = {
+  who: () => window.I18N.solo ? "a" : eveNow().who,
+  setWho: p => { const o = eveNow(); o.who = p; ls.set(EVE, o); },
+  votes: (kind, p) => ((eveNow()[kind] || {})[p]) || {},
+  vote: (kind, p, id, v) => { const o = eveNow(), k = o[kind] = o[kind] || {}, m = k[p] = k[p] || {}; if (v === null) delete m[id]; else m[id] = [v, Date.now()]; ls.set(EVE, o); },
+  clear: (kind, p) => { const o = eveNow(); if (o[kind]) delete o[kind][p]; ls.set(EVE, o); }};
+window.SAApp = {eve, db: getDb, runRefresh, runSync, runNotify, checkUpdate, ls, askReview,
   http, token: () => E.token(), whoami: () => E.whoami(), linkTrakt: () => showFold("trakt"),
   linked: () => E.linked(), markRelogin: () => markRelogin(), demo: DEMO, inCouch: () => !!ls.get("totc.hh"), startDemo: () => startDemo().catch(e => toastApp(tx("That didn't work: {why}", {why: e.message}))),
   authHeaders: async () => { const t = await E.token(); return {"trakt-api-version": "2", "trakt-api-key": CFG.traktClientId || "", "Authorization": "Bearer " + t.access_token}; }};

@@ -12,7 +12,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "SaIcon")
 public class SaIconPlugin extends Plugin {
     private static final String[][] ICONS = {
-        {"standaard", ".MainActivity"}, {"licht", ".IconLicht"}, {"zwart", ".IconZwart"}, {"goud", ".IconGoud"}, {"oranje", ".IconOranje"},
+        {"standaard", ".MainActivity"}, {"licht", ".IconLicht"}, {"zwart", ".IconZwart"}, {"goud", ".IconGoud"}, {"oranje", ".IconOranje"}, {"me", ".IconMe"},
         {"standaard_bb", ".IconStandaardBb"}, {"standaard_pp", ".IconStandaardPp"}, {"licht_bb", ".IconLichtBb"}, {"licht_pp", ".IconLichtPp"},
         {"zwart_bb", ".IconZwartBb"}, {"zwart_pp", ".IconZwartPp"},
         {"blauw", ".IconBlauw"}, {"paars", ".IconPaars"}, {"roze", ".IconRoze"}, {"zonsondergang", ".IconZonsondergang"}, {"retro", ".IconRetro"}, {"popcorn", ".IconPopcorn"},

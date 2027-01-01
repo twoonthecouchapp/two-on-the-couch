@@ -114,6 +114,21 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- app icon "me": Me on the Couch, with its own name (offered when someone watches alone) -->
+        <activity-alias
+            android:name=".IconMe"
+            android:targetActivity=".AppActivity"
+            android:icon="@mipmap/ic_me"
+            android:roundIcon="@mipmap/ic_me_round"
+            android:label="@string/title_me"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- app icon "standaard_bb" (chosen in Settings) -->
         <activity-alias
             android:name=".IconStandaardBb"

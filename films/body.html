@@ -4,7 +4,7 @@
       <div class="bb-txt"><strong>Finding films for you…</strong><span class="bb-bar"><i id="f-busyPct"></i></span></div></div>
     <div id="f-note"></div>
     <div class="whobar">
-      <div class="seg" id="f-tWho" role="group" aria-label="Who's watching">
+      <div class="seg duo" id="f-tWho" role="group" aria-label="Who's watching">
         <button type="button" data-p="s"><i class="dot a"></i><i class="dot b" style="margin-left:-8px"></i>Together</button>
         <button type="button" data-p="a"></button>
         <button type="button" data-p="b"></button>
@@ -27,7 +27,7 @@
     <div class="qcta" id="f-qcta"><div class="txt"><h3>Quick rating</h3><span class="small muted" id="f-qctaSub"></span></div><button class="btn primary" id="f-quickBtn" type="button">Start</button></div>
     <div class="rhead">
       <div class="seg" role="group" aria-label="Filter" id="f-rFilter" style="flex:0 1 auto">
-        <button type="button" data-f="todo">To do</button><button type="button" data-f="all">All</button><button type="button" data-f="diff">Differ</button>
+        <button type="button" data-f="todo">To do</button><button type="button" data-f="all">All</button><button type="button" data-f="diff" class="duo">Differ</button>
       </div>
       <input class="search" id="f-q" type="search" placeholder="Search a film" aria-label="Search a film">
     </div>
@@ -40,16 +40,16 @@
       <p class="small" id="f-mNote" aria-live="polite"></p>
       <h3 class="h3s">Genres by watch time this year</h3><ul class="mini" id="f-genTime"></ul><p class="small muted">A film or show can have more than one genre, so this can add up to more than 100%.</p>
       <p class="small muted">Films you checked off here or have a date for in Trakt, each once. Films you only scored don't count.</p></details>
-    <details class="panel fold" open><summary><h2>How well do you match?</h2></summary><div class="kpis" id="f-kpis"></div><p class="empty" id="f-kpiNote"></p></details>
+    <details class="panel fold duo" open><summary><h2>How well do you match?</h2></summary><div class="kpis" id="f-kpis"></div><p class="empty" id="f-kpiNote"></p></details>
     <details class="panel fold"><summary><h2>Both fans</h2></summary><ul class="mini" id="f-bothFan"></ul></details>
-    <details class="panel fold"><summary><h2>Agree to disagree</h2></summary><ul class="mini" id="f-disagree"></ul></details>
+    <details class="panel fold duo"><summary><h2>Agree to disagree</h2></summary><ul class="mini" id="f-disagree"></ul></details>
     <details class="panel fold"><summary><h2>Score per genre</h2></summary><div class="gen" id="f-genres"></div></details>
     <details class="panel fold"><summary><h2>How good are the predictions?</h2></summary><div class="acc" id="f-acc"></div></details>
     <details class="panel fold" id="f-hidPanel" hidden><summary><h2>Hidden films</h2></summary><ul class="mini" id="f-hidList"></ul></details>
   </section>
 
   <section role="tabpanel" id="f-recs" aria-labelledby="t-recs" hidden>
-    <div class="seg" id="f-rWho" role="group" aria-label="Recommendations for">
+    <div class="seg duo" id="f-rWho" role="group" aria-label="Recommendations for">
       <button type="button" data-p="s">Together</button><button type="button" data-p="a"></button><button type="button" data-p="b"></button>
     </div>
     <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><label class="toggle"><input type="checkbox" id="f-recMine"> <span id="f-recMineL"></span></label><span class="small muted" id="f-recNote"></span></div>
@@ -82,7 +82,7 @@
 
 <div class="qr sw" id="f-sw" hidden role="dialog" aria-modal="true" aria-labelledby="f-swTitle">
   <div class="qhead">
-    <div class="seg" id="f-swMe" role="group" aria-label="Who's picking"><button type="button" data-swp="a"></button><button type="button" data-swp="b"></button></div>
+    <div class="seg duo" id="f-swMe" role="group" aria-label="Who's picking"><button type="button" data-swp="a"></button><button type="button" data-swp="b"></button></div>
     <span class="small muted num" id="f-swProg"></span>
     <button class="btn" type="button" data-close="f-sw">Close</button>
   </div>
@@ -92,7 +92,7 @@
 
 <div class="qr" id="f-qr" hidden role="dialog" aria-modal="true" aria-labelledby="f-qTitle">
   <div class="qhead">
-    <div class="seg" id="f-qMe" role="group" aria-label="Who's rating"><button type="button" data-qp="a"></button><button type="button" data-qp="b"></button></div>
+    <div class="seg duo" id="f-qMe" role="group" aria-label="Who's rating"><button type="button" data-qp="a"></button><button type="button" data-qp="b"></button></div>
     <span class="small muted num" id="f-qProg"></span>
     <button class="btn" type="button" data-close="f-qr">Close</button>
   </div>

@@ -7,7 +7,8 @@ const A = window.SAApp; // the series app: storage, couch, Trakt link
 export const CFG = window.TOTC_CONFIG || {};
 const tx = window.tx, I18N = window.I18N;
 export const DAY = 864e5;
-export const P2 = ["a", "b"];
+export const SOLO = I18N.solo; // watching alone: only person a counts (web/app.js)
+export const P2 = SOLO ? ["a"] : ["a", "b"], ALL = SOLO ? "a" : "s";
 export const other = p => p === "a" ? "b" : "a";
 /* cinema times and "in the cinema" lists come after 1.4: everything is there, but switched off */
 export const CINEMA = false;
@@ -20,12 +21,13 @@ export const setHooks = h => { hooks = {...hooks, ...h}; };
 /* ---------- settings of this phone; names, seat and streaming services are those of the app ---------- */
 export const ST = Object.assign({tWho: "s", rWho: "s", time: "all", mood: "all", where: "home", since: 0, withSeen: false, onlyMine: true, auto: false, told: {}, cinema: ""}, ls.get("set"));
 if (!CINEMA) ST.where = "home";
+if (SOLO) ST.tWho = ST.rWho = "a";
 if (!ST.v) { ST.v = 2; ST.since = 0; } // the first test version left out everything from before 2000
 export const saveST = () => { if (!ls.set("set", ST)) hooks.toast(tx("Saving failed. Please try again.")); };
 const raw = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 export const nm = p => raw(p === "a" ? "totc.nameA" : "totc.nameB") || tx(p === "a" ? "Partner 1" : "Partner 2");
 export const seat = () => (A.ls.get("totc.hh") || {}).seat || null; // which phone of the couch this is
-export const me = () => seat() || (raw("totc.me") === "b" ? "b" : "a");
+export const me = () => SOLO ? "a" : seat() || (raw("totc.me") === "b" ? "b" : "a");
 export const setMe = p => { if (!seat()) try { localStorage.setItem("totc.me", p); } catch (e) {} };
 /* one Trakt account for both, or one each */
 export const sep = () => !!A.ls.get("totc.sep") && !!seat();
@@ -118,12 +120,15 @@ export const unscored = p => { const o = []; for (const t of db.ticks.values()) 
 
 /* ---------- swipes: a yes or a no counts for a week ---------- */
 const WEEK = 7 * DAY;
-export const vote = (p, id) => { const x = db.swipe.get(p + "_" + id); return x && Date.now() - x.at < WEEK ? x.v : null; };
-export const setVote = (p, id, v) => put("swipe", p + "_" + id, {p, id, v, at: Date.now()});
-export function matches() {
+/* "a*" / "b*" = that person choosing alone tonight: kept by the app on this phone (SAApp.eve), never shared */
+export const vote = (p, id) => { if (p[1]) { const y = A.eve.votes("f", p[0])[id]; return y ? y[0] : null; } const x = db.swipe.get(p + "_" + id); return x && Date.now() - x.at < WEEK ? x.v : null; };
+export const dropVote = (p, id) => p[1] ? (A.eve.vote("f", p[0], id, null), hooks.changed("films")) : del("swipe", p + "_" + id);
+export const setVote = (p, id, v) => p[1] ? (A.eve.vote("f", p[0], id, v), hooks.changed("films")) : put("swipe", p + "_" + id, {p, id, v, at: Date.now()});
+export function matches(p) {
+  if (p) return Object.entries(A.eve.votes("f", p[0])).filter(([id, [v, at]]) => { const t = db.ticks.get(id); return v === 1 && !hidden(+id) && !(t && t[p[0]] && t.at > at); }).sort((x, y) => y[1][1] - x[1][1]).map(([id]) => +id);
   const out = [];
-  for (const x of db.swipe.values()) if (x.p === "a" && vote("a", x.id) === 1 && vote("b", x.id) === 1 && !hidden(x.id)) {
-    const at = Math.max(x.at, db.swipe.get("b_" + x.id).at), t = db.ticks.get(String(x.id));
+  for (const x of db.swipe.values()) if (x.p === "a" && vote("a", x.id) === 1 && (SOLO || vote("b", x.id) === 1) && !hidden(x.id)) {
+    const at = Math.max(x.at, (db.swipe.get("b_" + x.id) || x).at), t = db.ticks.get(String(x.id));
     if (!(t && t.at > at && (t.a || t.b))) out.push({id: x.id, at}); // watched since: no longer a match
   }
   return out.sort((x, y) => y.at - x.at).map(x => x.id);
@@ -515,7 +520,7 @@ export function rec() {
   const rows = M.recommend().rows.filter(x => !hidden(-x.c.id)).map(x => {
     const f = F.get(-x.c.id), o = {f, c: x.c};
     for (const p of P2) { const q = x[p.toUpperCase()], v = rate(p, f.id); o[p.toUpperCase()] = {...q, pr: v >= 0 ? v : ok[p] ? q.pr : null}; }
-    for (const k of ["A", "B"]) o[k].tot = o[k].pr ?? pub(f);
+    for (const p of P2) { const q = o[p.toUpperCase()]; q.tot = q.pr ?? pub(f); }
     const v = who.map(p => o[p.toUpperCase()].pr);
     o.S = {...(who.length === 1 ? o[who[0].toUpperCase()] : x.S), pr: v.length ? 1 : null, tot: v.length ? Math.min(...v) * .6 + v.reduce((a, b) => a + b, 0) / v.length * .4 : pub(f)}; // nobody should dislike it
     return o;
@@ -557,6 +562,7 @@ export function ranked(who, all) {
 }
 /* a round: first what your partner already said yes to, then the best new ones */
 export function deck(me, n) {
+  if (me[1]) return ranked(me[0]).map(r => r.f.id).filter(id => vote(me, id) === null).slice(0, n);
   const o = other(me), open = id => vote(me, id) === null && !hidden(id);
   const yes = [...db.swipe.values()].filter(x => x.p === o && vote(o, x.id) === 1 && open(x.id) && !(seen("a", x.id) && seen("b", x.id))).sort((x, y) => x.at - y.at).map(x => x.id);
   return [...new Set([...yes, ...ranked("s").map(r => r.f.id).filter(open)])].slice(0, n);
